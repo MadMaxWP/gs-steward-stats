@@ -7,11 +7,12 @@ from stats import db
 
 # who has used the tool lately, kept in the `people` table on toolsdb.
 # on purpose this keeps as little as possible: a username and the minute they
-# were last here, overwritten each time. no login history, no counts, no ids,
-# and anyone gone for 30 days is deleted. only a rough "x ago" is ever sent out
+# were last here, overwritten each time. no login history, no counts, no ids.
+# nobody is ever deleted: anyone gone for 15 days or more just shows as
+# "offline", with no time at all. otherwise only a rough "x ago" is sent out
 
 online_window = 5 * 60
-forget_days = 30
+offline_days = 15
 write_gap = 60   # a worker writes the same user at most once a minute
 
 table = """
@@ -48,7 +49,6 @@ def seen(name):
         "ON DUPLICATE KEY UPDATE last_seen = VALUES(last_seen)",
         [name],
     )
-    db.run(f"DELETE FROM people WHERE last_seen < UTC_TIMESTAMP() - INTERVAL {forget_days} DAY")
 
 
 def ago(seconds):
@@ -65,8 +65,18 @@ def everyone():
     try:
         found = db.rows(
             "SELECT name, TIMESTAMPDIFF(SECOND, last_seen, UTC_TIMESTAMP()) AS age FROM people "
-            f"WHERE last_seen >= UTC_TIMESTAMP() - INTERVAL {forget_days} DAY ORDER BY last_seen DESC, name"
+            "ORDER BY last_seen DESC, name"
         )
     except pymysql.err.ProgrammingError:
         return []  # nobody has been seen since the table would have been made
-    return [{"name": r["name"], "online": r["age"] < online_window, "ago": ago(r["age"])} for r in found]
+    out = []
+    for r in found:
+        age = max(0, int(r["age"] or 0))
+        offline = age >= offline_days * 86400
+        out.append({
+            "name": r["name"],
+            "online": age < online_window,
+            "offline": offline,
+            "ago": None if offline else ago(age),  # no time at all past the cutoff
+        })
+    return out

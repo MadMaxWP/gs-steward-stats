@@ -211,6 +211,7 @@ main { flex: 1 0 auto; width: 100%; max-width: 1320px; margin: 0 auto; padding: 
 .people .ca:hover { color: var(--color-progressive, #36c); }
 .people .you { color: var(--color-icon-warning, #ab7f2a); }
 .people .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--color-icon-success, #099979); flex: none; }
+.people .dot.off { background: var(--color-placeholder, #72777d); }
 
 /* about */
 .about h2:not(:first-child) { margin-top: 24px; }

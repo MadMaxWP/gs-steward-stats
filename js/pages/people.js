@@ -5,7 +5,8 @@ import { metaUser } from '../logs.js';
 import { store } from '../store.js';
 
 // everyone who has used the tool lately in one list, online people first.
-// the server only sends a name and a rough "x ago"
+// the server only sends a name and a rough "x ago". anyone gone for 15 days
+// or more comes back as offline with no time, and just gets an Offline badge
 export const PeoplePage = {
   components: { CdxIcon, CdxMessage },
   setup() {
@@ -28,7 +29,7 @@ export const PeoplePage = {
     <ul class="people">
       <li v-for="p in d.users" :key="p.name">
         <span class="who"><a :href="metaUser(p.name)" target="_blank" rel="noopener"><b>{{ p.name }}</b></a><cdx-icon v-if="store.me && p.name === store.me.username" class="you" :icon="icons.star" size="small" icon-label="You"></cdx-icon><a class="ca" :href="'https://meta.wikimedia.org/wiki/Special:CentralAuth/' + encodeURIComponent(p.name)" target="_blank" rel="noopener" title="CentralAuth">CA</a></span>
-        <span class="when"><template v-if="p.online"><span class="dot" aria-hidden="true"></span>Online</template><template v-else>{{ p.ago }}</template></span>
+        <span class="when"><template v-if="p.online"><span class="dot" aria-hidden="true"></span>Online</template><template v-else-if="p.offline"><span class="dot off" aria-hidden="true"></span>Offline</template><template v-else>{{ p.ago }}</template></span>
       </li>
     </ul>
   </section>

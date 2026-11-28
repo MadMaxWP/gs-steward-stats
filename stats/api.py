@@ -56,7 +56,7 @@ def me():
 @bp.route("/people")
 def people_list():
     # who's been here lately. only names and a rough "x ago", see people.py
-    return jsonify({"users": people.everyone(), "online_minutes": people.online_window // 60, "forget_days": people.forget_days})
+    return jsonify({"users": people.everyone(), "online_minutes": people.online_window // 60, "offline_days": people.offline_days})
 
 
 @bp.route("/meta")

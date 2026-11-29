@@ -209,6 +209,7 @@ main { flex: 1 0 auto; width: 100%; max-width: 1320px; margin: 0 auto; padding: 
 /* little star next to your own name */
 .people .ca { font-size: var(--font-size-x-small, .75rem); color: var(--color-subtle, #54595d); }
 .people .ca:hover { color: var(--color-progressive, #36c); }
+.people .sep { color: var(--color-subtle, #54595d); font-size: var(--font-size-x-small, .75rem); margin: 0 -4px; }
 .people .you { color: var(--color-icon-warning, #ab7f2a); }
 .people .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--color-icon-success, #099979); flex: none; }
 .people .dot.off { background: var(--color-placeholder, #72777d); }

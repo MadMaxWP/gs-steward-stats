@@ -19,6 +19,7 @@ table = """
 CREATE TABLE IF NOT EXISTS people (
     name VARCHAR(255) NOT NULL PRIMARY KEY,
     last_seen DATETIME NOT NULL,
+    hidden TINYINT(1) NOT NULL DEFAULT 0,
     KEY idx_last_seen (last_seen)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
 """
@@ -32,6 +33,8 @@ def ensure_table():
     # made on first use, so an existing setup doesn't need backfill.py init again
     if not _state["table"]:
         db.run(table)
+        # for older tables
+        db.run("ALTER TABLE people ADD COLUMN IF NOT EXISTS hidden TINYINT(1) NOT NULL DEFAULT 0")
         _state["table"] = True
 
 
@@ -51,6 +54,16 @@ def seen(name):
     )
 
 
+def hide(name, on):
+    # show as anonymous on the people page
+    ensure_table()
+    db.run(
+        "INSERT INTO people (name, last_seen, hidden) VALUES (%s, DATE_FORMAT(UTC_TIMESTAMP(), '%%Y-%%m-%%d %%H:%%i:00'), %s) "
+        "ON DUPLICATE KEY UPDATE hidden = VALUES(hidden)",
+        [name, 1 if on else 0],
+    )
+
+
 def ago(seconds):
     m = seconds / 60
     if m < 60:
@@ -61,11 +74,19 @@ def ago(seconds):
     return f"{int(h / 24)} d ago"
 
 
-def everyone():
+def is_hidden(name, fresh=False):
+    ensure_table()
+    r = db.one("SELECT hidden FROM people WHERE name = %s", [name], fresh=fresh)
+    return bool(r and r["hidden"])
+
+
+def everyone(fresh=False):
+    ensure_table()
     try:
         found = db.rows(
-            "SELECT name, TIMESTAMPDIFF(SECOND, last_seen, UTC_TIMESTAMP()) AS age FROM people "
-            "ORDER BY last_seen DESC, name"
+            "SELECT name, hidden, TIMESTAMPDIFF(SECOND, last_seen, UTC_TIMESTAMP()) AS age FROM people "
+            "ORDER BY last_seen DESC, name",
+            fresh=fresh,
         )
     except pymysql.err.ProgrammingError:
         return []  # nobody has been seen since the table would have been made
@@ -74,7 +95,7 @@ def everyone():
         age = max(0, int(r["age"] or 0))
         offline = age >= offline_days * 86400
         out.append({
-            "name": r["name"],
+            "name": None if r["hidden"] else r["name"],
             "online": age < online_window,
             "offline": offline,
             "ago": None if offline else ago(age),  # no time at all past the cutoff

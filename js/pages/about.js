@@ -29,7 +29,7 @@ export const AboutPage = {
     <p>Starred users are pinned to the top of the overview and users list. Pins are stored in your browser only.</p>
 
     <h2><cdx-icon :icon="icons.group"/>People</h2>
-    <p>Lists users who have logged in recently.</p>
+    <p>Lists users who have logged in recently. Only the username and the time of the last visit are stored, and they are deleted 20 days after the last visit.</p>
 
     <h2><cdx-icon :icon="icons.refresh"/>Data</h2>
     <p>Action history is read from the Wiki Replicas and stored in ToolsDB. New actions are saved from the event stream within seconds, and a full sync with the replicas runs every 3 hours. Rights history and local admin periods come from the GlobalSysopStats config.</p>

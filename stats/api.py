@@ -252,4 +252,4 @@ def live_feed():
 @bp.route("/status")
 def tool_status():
     # states and times only, see health.py
-    return jsonify(health.status())
+    return jsonify(health.status(force()))

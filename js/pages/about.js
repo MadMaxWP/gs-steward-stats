@@ -19,11 +19,17 @@ export const StatusPanel = {
   setup() {
     const d = ref(null), err = ref(''), busy = ref(false);
     let timer = null;
-    async function load() {
+    // fresh: the refresh button, asks the server to check again instead of
+    // giving its last answer. it shows "Checking" for a moment so the click is seen
+    async function load(fresh) {
       if (busy.value) return;
       busy.value = true;
-      try { d.value = await api('status'); err.value = ''; } catch (e) { err.value = e.message; }
-      finally { busy.value = false; }
+      const started = Date.now();
+      try { d.value = await api('status', { refresh: fresh === true ? '1' : '' }); err.value = ''; } catch (e) { err.value = e.message; }
+      finally {
+        const wait = fresh === true ? Math.max(0, 400 - (Date.now() - started)) : 0;
+        setTimeout(() => { busy.value = false; }, wait);
+      }
     }
     // every 30 seconds while the page is open and visible
     const onVisible = () => { if (!document.hidden) load(); };
@@ -49,7 +55,7 @@ export const StatusPanel = {
     <h2 id="status-h"><cdx-icon :icon="!d || d.overall === 'ok' ? icons.check : icons.warn"/>System status</h2>
     <div class="status-tools">
       <span v-if="d" class="status-pill" :class="'s-' + d.overall" role="status">{{ overallText[d.overall] }}</span>
-      <cdx-button size="small" :disabled="busy" @click="load"><cdx-icon :icon="icons.refresh"/> Refresh</cdx-button>
+      <cdx-button size="small" :disabled="busy" @click="load(true)"><cdx-icon :icon="icons.refresh"/> {{ busy ? 'Checking' : 'Refresh' }}</cdx-button>
     </div>
   </div>
   <p v-if="err" class="muted">The status could not be loaded: {{ err }}</p>

@@ -553,6 +553,11 @@ def main():
             backfill(only_users=set(new), workers=args.workers)
         backfill(since=days_ago(args.days), workers=args.workers)
         prune()
+        try:
+            gone = people.purge(force=True)
+            print(f"People page: removed {gone} entries older than {people.keep_days} days")
+        except Exception as e:
+            print("Could not clean up the people table:", e)
         set_meta("last_update")
     if args.cmd in ("prune", "all"):
         prune()

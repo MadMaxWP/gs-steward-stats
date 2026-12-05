@@ -57,7 +57,7 @@ def me():
 def people_list():
     # who's been here lately. only names and a rough "x ago", see people.py
     me = auth.current_user()
-    return jsonify({"users": people.everyone(), "me_hidden": people.is_hidden(me), "online_minutes": people.online_window // 60, "offline_days": people.offline_days})
+    return jsonify({"users": people.everyone(), "me_hidden": people.is_hidden(me), "online_minutes": people.online_window // 60, "offline_days": people.offline_days, "keep_days": people.keep_days})
 
 
 @bp.route("/people/hide", methods=["POST"])
@@ -67,7 +67,7 @@ def people_hide():
         return jsonify({"error": "Expected JSON."}), 400
     me = auth.current_user()
     people.hide(me, bool((request.get_json(silent=True) or {}).get("hidden")))
-    return jsonify({"users": people.everyone(fresh=True), "me_hidden": people.is_hidden(me, fresh=True), "online_minutes": people.online_window // 60, "offline_days": people.offline_days})
+    return jsonify({"users": people.everyone(fresh=True), "me_hidden": people.is_hidden(me, fresh=True), "online_minutes": people.online_window // 60, "offline_days": people.offline_days, "keep_days": people.keep_days})
 
 
 @bp.route("/meta")

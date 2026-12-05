@@ -46,7 +46,7 @@ export const StatusPanel = {
   template: `
 <section class="panel status-panel" aria-labelledby="status-h">
   <div class="status-head">
-    <h2 id="status-h"><cdx-icon :icon="icons.check"/>System status</h2>
+    <h2 id="status-h"><cdx-icon :icon="!d || d.overall === 'ok' ? icons.check : icons.warn"/>System status</h2>
     <div class="status-tools">
       <span v-if="d" class="status-pill" :class="'s-' + d.overall" role="status">{{ overallText[d.overall] }}</span>
       <cdx-button size="small" :disabled="busy" @click="load"><cdx-icon :icon="icons.refresh"/> Refresh</cdx-button>

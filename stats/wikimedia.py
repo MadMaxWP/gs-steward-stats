@@ -36,11 +36,12 @@ class Replica:
             replica_slots.release()
 
 
-def replica(dbname):
+def replica(dbname, cluster="web", **opts):
+    # opts go to pymysql, e.g. read_timeout so a stuck network read can't hang forever
     if not replica_slots.acquire(timeout=120):
         raise TimeoutError("too many wiki replica connections open")
     try:
-        return Replica(toolforge.connect(dbname))
+        return Replica(toolforge.connect(dbname, cluster, **opts))
     except BaseException:
         replica_slots.release()
         raise

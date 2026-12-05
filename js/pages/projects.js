@@ -1,6 +1,6 @@
 import { computed, onMounted, ref, watch } from 'vue';
 import { api } from '../api.js';
-import { CdxIcon, CdxMessage, CdxSelect, CdxTable, CdxTextInput, icons } from '../codex.js';
+import { CdxIcon, CdxMessage, CdxSelect, CdxTable, CdxTextInput, CdxToggleButtonGroup, icons } from '../codex.js';
 import { ago, fillMonths, fmtDate, fmtDay, fmtTs, num, plural } from '../format.js';
 import { actionLabel, commentParts, metaUser, roleName, wikiLink } from '../logs.js';
 import { route, setQuery } from '../store.js';
@@ -8,11 +8,16 @@ import { sortRows } from './users.js';
 import { ActionExplorer } from '../components/actions.js';
 import { BarChart, RankBars } from '../components/charts.js';
 import { CacheBar, StatCard } from '../components/common.js';
+import { LocalRights } from '../components/localrights.js';
 
 export const ProjectsPage = {
-  components: { CdxTextInput, CdxSelect, CdxMessage, CdxTable, CacheBar },
+  components: { CdxTextInput, CdxSelect, CdxMessage, CdxTable, CdxToggleButtonGroup, CacheBar, LocalRights },
   setup() {
     const q0 = route.value.query;
+    // two views of the same projects: what stewards and gs did, or who holds local rights
+    const view = ref(q0.view === 'rights' ? 'rights' : 'activity');
+    const viewItems = [{ value: 'activity', label: 'Activity', icon: icons.contrib }, { value: 'rights', label: 'Local rights', icon: icons.group }];
+    watch(view, v => setQuery({ view: v === 'rights' ? 'rights' : '' }));
     const cols = [{ id: 'dbname', label: 'Project' }, { id: 'total', label: 'Actions', textAlign: 'number' }, { id: 'users', label: 'Users', textAlign: 'number' }, { id: 'last_ts', label: 'Last action' }];
     const d = ref(null), err = ref(''), at = ref(''), busy = ref(false);
     const q = ref(q0.q || ''), show = ref(q0.show || 'all'), order = ref(q0.order || 'total');
@@ -35,11 +40,14 @@ export const ProjectsPage = {
         .sort((a, b) => (order.value === 'name' ? a.dbname.localeCompare(b.dbname) : order.value === 'users' ? b.users - a.users
           : order.value === 'last' ? (b.last_ts || '').localeCompare(a.last_ts || '') : b.total - a.total));
     });
-    return { cols, d, err, q, show, order, showItems, orderItems, rows, at, busy, load, icons, num, ago };
+    return { view, viewItems, cols, d, err, q, show, order, showItems, orderItems, rows, at, busy, load, icons, num, ago };
   },
   template: `
 <div>
   <div class="pagehead"><h1>Projects</h1><p class="sub">Global sysop projects, with the recorded activity of stewards and global sysops.<sync-note/></p></div>
+  <div class="mb"><cdx-toggle-button-group v-model="view" :buttons="viewItems"/></div>
+  <section v-if="view === 'rights'" class="panel"><local-rights/></section>
+  <template v-else>
   <cdx-message v-if="err" type="error">{{ err }}</cdx-message>
   <div v-if="!d && !err" class="loading"><cdx-progress-indicator>Loading</cdx-progress-indicator> Loading</div>
   <section class="panel" v-if="d">
@@ -56,6 +64,7 @@ export const ProjectsPage = {
       <template #empty-state>No projects match.</template>
     </cdx-table>
   </section>
+  </template>
 </div>`
 };
 

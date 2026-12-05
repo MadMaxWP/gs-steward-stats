@@ -102,6 +102,8 @@ class Listener:
                 self.events.append(e)
                 self.keys.add(e["key"])
         if self.events:
+            # so "last event" isn't empty after a restart while the feed already has some
+            self.status["last_event_ms"] = max(e.get("recv", 0) for e in self.events)
             log.info("picked up %s feed events from redis", len(self.events))
 
     # ---- where we were in the stream

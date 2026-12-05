@@ -35,7 +35,7 @@ from datetime import datetime, timedelta, timezone
 import pymysql
 import toolforge
 
-from stats import cache, db, logparams, people, pool, rights, sync, toolsdb, wikimedia
+from stats import cache, db, localrights, logparams, people, pool, rights, sync, toolsdb, wikimedia
 from stats.wikimedia import dec
 
 # log types we keep. revision/log deletion and undeletion are actions under "delete"
@@ -109,6 +109,7 @@ schema = [
     summary_table,
     namespace_table,
     people.table,
+    *localrights.tables,
     # leftovers from older versions
     "DROP TABLE IF EXISTS gs_local_sysop",
     "DROP TABLE IF EXISTS gs_group_periods",
@@ -493,6 +494,15 @@ def days_ago(n):
     return (datetime.now(timezone.utc) - timedelta(days=n)).strftime("%Y%m%d%H%M%S")
 
 
+def refresh_rights(force=False, only=None):
+    # after the update itself, so a slow replica here never holds up the actions
+    try:
+        done, failed, left = localrights.refresh(force=force, only=only)
+        print(f"Local rights: read {done} wikis, {failed} failed, {left} left for the next run")
+    except Exception as e:
+        print("Could not read local rights:", e)
+
+
 def main():
     p = argparse.ArgumentParser(description="keeps the gs_actions database on toolsdb filled", epilog="see the readme for examples")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -511,6 +521,9 @@ def main():
     u = sub.add_parser("update", help="sync, backfill the last few days, prune. run this from cron")
     u.add_argument("--days", type=int, default=3, help="how far back to look (default 3)")
     u.add_argument("--workers", type=int, default=4, help="wikis read at the same time (default 4)")
+    r = sub.add_parser("rights", help="read local admins, crats, interface admins, bots etc from the replicas")
+    r.add_argument("--force", action="store_true", help=f"read every wiki, not only those older than {localrights.max_age} hours")
+    r.add_argument("--wiki", action="append", help="only this wiki dbname (can be given more than once)")
     sub.add_parser("all", help="init, sync, full backfill and prune, for a fresh setup")
     sub.add_parser("summary", help="work out the page numbers into gs_summary (the other commands do this at the end)")
     args = p.parse_args()
@@ -559,6 +572,9 @@ def main():
         except Exception as e:
             print("Could not clean up the people table:", e)
         set_meta("last_update")
+        refresh_rights(force=False)
+    if args.cmd == "rights":
+        refresh_rights(force=args.force, only=set(args.wiki) if args.wiki else None)
     if args.cmd in ("prune", "all"):
         prune()
     if args.cmd != "init":

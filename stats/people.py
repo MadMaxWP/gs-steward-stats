@@ -8,11 +8,13 @@ from stats import db
 # who has used the tool lately, kept in the `people` table on toolsdb.
 # on purpose this keeps as little as possible: a username and the minute they
 # were last here, overwritten each time. no login history, no counts, no ids.
-# nobody is ever deleted: anyone gone for 15 days or more just shows as
-# "offline", with no time at all. otherwise only a rough "x ago" is sent out
+# anyone gone for 15 days shows as "offline" with no time at all, and after
+# 20 days the row is deleted. otherwise only a rough "x ago" is sent out
 
 online_window = 5 * 60
 offline_days = 15
+keep_days = 20   # rows not touched for this long are deleted
+purge_gap = 3600  # deletes old rows at most once an hour
 write_gap = 60   # a worker writes the same user at most once a minute
 
 table = """
@@ -25,7 +27,7 @@ CREATE TABLE IF NOT EXISTS people (
 """
 
 _written = {}
-_state = {"table": False}
+_state = {"table": False, "purged": 0}
 _lock = threading.Lock()
 
 
@@ -52,6 +54,18 @@ def seen(name):
         "ON DUPLICATE KEY UPDATE last_seen = VALUES(last_seen)",
         [name],
     )
+
+
+def purge(force=False):
+    # delete everyone not seen for keep_days. the update job calls this every
+    # run, the website at most once an hour when the people page is opened
+    now = time.time()
+    with _lock:
+        if not force and now - _state["purged"] < purge_gap:
+            return 0
+        _state["purged"] = now
+    ensure_table()
+    return db.run("DELETE FROM people WHERE last_seen < UTC_TIMESTAMP() - INTERVAL %s DAY", [keep_days])
 
 
 def hide(name, on):
@@ -83,9 +97,14 @@ def is_hidden(name, fresh=False):
 def everyone(fresh=False):
     ensure_table()
     try:
+        purge()
+    except Exception:
+        pass  # the list still works, the WHERE below keeps old rows out of it
+    try:
         found = db.rows(
             "SELECT name, hidden, TIMESTAMPDIFF(SECOND, last_seen, UTC_TIMESTAMP()) AS age FROM people "
-            "ORDER BY last_seen DESC, name",
+            "WHERE last_seen >= UTC_TIMESTAMP() - INTERVAL %s DAY ORDER BY last_seen DESC, name",
+            [keep_days],
             fresh=fresh,
         )
     except pymysql.err.ProgrammingError:

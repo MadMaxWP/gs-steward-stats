@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 import pymysql
 from flask import Blueprint, Response, jsonify, request, stream_with_context
 
-from stats import auth, db, gsaccess, live, localadmins, people, pool, queries, rights
+from stats import auth, db, gsaccess, health, live, localadmins, people, pool, queries, rights
 from stats.cache import cached
 from stats.wikimedia import fetch_config
 
@@ -57,7 +57,7 @@ def me():
 def people_list():
     # who's been here lately. only names and a rough "x ago", see people.py
     me = auth.current_user()
-    return jsonify({"users": people.everyone(), "me_hidden": people.is_hidden(me), "online_minutes": people.online_window // 60, "offline_days": people.offline_days})
+    return jsonify({"users": people.everyone(), "me_hidden": people.is_hidden(me), "online_minutes": people.online_window // 60, "offline_days": people.offline_days, "keep_days": people.keep_days})
 
 
 @bp.route("/people/hide", methods=["POST"])
@@ -67,7 +67,7 @@ def people_hide():
         return jsonify({"error": "Expected JSON."}), 400
     me = auth.current_user()
     people.hide(me, bool((request.get_json(silent=True) or {}).get("hidden")))
-    return jsonify({"users": people.everyone(fresh=True), "me_hidden": people.is_hidden(me, fresh=True), "online_minutes": people.online_window // 60, "offline_days": people.offline_days})
+    return jsonify({"users": people.everyone(fresh=True), "me_hidden": people.is_hidden(me, fresh=True), "online_minutes": people.online_window // 60, "offline_days": people.offline_days, "keep_days": people.keep_days})
 
 
 @bp.route("/meta")
@@ -247,3 +247,9 @@ def export(f):
 @bp.route("/live")
 def live_feed():
     return jsonify(live.feed(int_arg("since", 0, 0, 10 ** 15)))
+
+
+@bp.route("/status")
+def tool_status():
+    # states and times only, see health.py
+    return jsonify(health.status())

@@ -43,6 +43,7 @@ export const PeoplePage = {
   <div v-if="!d && !err" class="loading"><cdx-progress-indicator>Loading</cdx-progress-indicator></div>
   <section v-if="d" class="panel">
     <cdx-checkbox v-if="store.me" :model-value="d.me_hidden" :disabled="busy" @update:model-value="setHidden">Hide my name from this page<template #description>You will show as Anonymous in this list.</template></cdx-checkbox>
+    <p class="muted">Only your username and the time you were last here are kept. Names are removed {{ d.keep_days || 20 }} days after the last visit.</p>
     <ul class="people">
       <li v-for="(p, i) in d.users" :key="p.name || 'anon-' + i">
         <span v-if="!p.name" class="who"><b>Anonymous</b></span>

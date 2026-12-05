@@ -39,6 +39,8 @@ class Saver:
         self.listener = None
         self.stop = threading.Event()
         self.cursor = None
+        # last time nothing was left waiting, for the status on the about page
+        self.ok_at = time.time()
         # first recount a while after start, then hourly. the update job's rebuild
         # every 3 hours counts as one too
         self.next_recount = time.time() + 600
@@ -77,11 +79,13 @@ class Saver:
             self.pending.extend(self.queue)
             self.queue.clear()
         if not self.pending:
+            self.ok_at = time.time()
             return
         try:
             self.saved += sync.save_live(self.pending, self.cursor_value(mark) if mark else None) or 0
             self.pending = []
             self.cursor = mark
+            self.ok_at = time.time()
         except Exception:
             self.failed += 1
             log.exception("saving %s actions failed, trying again next round", len(self.pending))
@@ -118,6 +122,10 @@ class Saver:
             self.dropped, self.failed, c.get("reconnects"), pool.writer().stats(),
         )
 
+    def health(self):
+        # only a time, no counts. the website turns it into ok / late
+        return {"ok_ms": int(self.ok_at * 1000)}
+
     def flush(self):
         # on shutdown: save what's waiting, and keep the newest place in the stream
         # even if nothing matched since the last save (one short connection)
@@ -152,7 +160,7 @@ def serve(listener):
             self.wfile.write(body)
 
         def log_message(self, *args):
-            pass  # the website polls every few seconds, no need to log each one
+            pass  # the tool polls every few seconds, no need to log each one
 
     server = ThreadingHTTPServer(("0.0.0.0", 8000), Handler)
     server.daemon_threads = True

@@ -66,7 +66,9 @@ def fetch(dbname):
     # one wiki: the privileged group holders with their last edit and last log action
     now = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S")
     marks = ", ".join(["%s"] * len(groups))
-    conn = replica(dbname + "_p")
+    # the analytics cluster is the one meant for background jobs like this. the
+    # timeouts make sure a stuck connection gives up instead of holding a slot
+    conn = replica(dbname + "_p", cluster="analytics", connect_timeout=10, read_timeout=180, write_timeout=60)
     try:
         with conn.cursor() as cur:
             cur.execute("SET SESSION max_statement_time = 120")

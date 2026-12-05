@@ -19,6 +19,16 @@ log = logging.getLogger("gs.localrights")
 
 # only what the view shows: admins, interface admins, bureaucrats and bots
 groups = ("sysop", "interface-admin", "bureaucrat", "bot")
+# mediawiki's own system accounts (core and extensions). they can hold groups
+# after a wiki is set up or imported, but nobody uses them, so they never count
+# as people. the abuse filter's account goes under its own column
+service_names = {
+    "MediaWiki default", "Maintenance script", "MediaWiki message delivery", "Flow talk page manager",
+    "MediaWiki spam cleanup", "Babel AutoCreate", "Global rename script", "Move page script",
+    "Delete page script", "Template namespace initialisation script",
+}
+filter_names = {"Abuse filter", "Edit filter"}
+
 max_age = 12          # hours before a wiki is read again
 run_budget = 40 * 60  # seconds one update run may spend here, the rest waits for the next run
 workers = 3           # replica connections at once, the same as wikimedia.replica allows
@@ -98,7 +108,10 @@ def fetch(dbname):
         last_edit = mw_time(last_edit)
         # a sysop that never edited is almost always the abuse filter account,
         # staff accounts often have no edits either, see looks_staff
-        is_filter = "sysop" in gs and "bot" not in gs and not last_edit and not edits and not looks_staff(name)
+        is_filter = name in filter_names or (
+            "sysop" in gs and "bot" not in gs and not last_edit and not edits
+            and not looks_staff(name) and name not in service_names
+        )
         holders.append((dbname, name, ",".join(gs), last_edit, mw_time(last_log), 1 if is_filter else 0))
     return holders
 
@@ -188,6 +201,8 @@ def overview():
         users = db.rows("SELECT wiki, name, grps, last_edit, last_log, is_filter FROM gs_local_rights_users ORDER BY wiki, name")
     except pymysql.err.ProgrammingError:
         return {"wikis": [], "oldest": None, "newest": None}  # nothing collected yet
+    # current stewards and global sysops get their badge in the list
+    team = {r["name"]: r["role"] for r in db.rows("SELECT name, role FROM gs_users WHERE is_current = 1")}
     held = {}
     for u in users:
         # only the groups above, rows saved by an older version may still hold others
@@ -196,8 +211,12 @@ def overview():
             continue
         # short keys, a few thousand of these go out in one answer
         h = {"n": u["name"], "g": g, "e": u["last_edit"], "l": u["last_log"]}
-        if u["is_filter"]:
+        if u["is_filter"] or u["name"] in filter_names:
             h["f"] = 1
+        elif u["name"] in service_names:
+            h["s"] = 1
+        if u["name"] in team:
+            h["r"] = team[u["name"]]
         held.setdefault(u["wiki"], []).append(h)
     act = activity()
     out = []

@@ -26,10 +26,11 @@ export function countsFor(w, days) {
   const c = { wiki: w.wiki, stewards: w.stewards[idx], gs: w.gs[idx] };
   const pair = list => ({ t: list.length, a: list.filter(h => newest(h) >= cut).length });
   const has = (h, ...g) => h.g.some(x => g.includes(x));
-  const humans = w.holders.filter(h => !has(h, 'bot') && !h.f);
+  // people only: bots, the abuse filter and mediawiki's service accounts left out
+  const humans = w.holders.filter(h => !has(h, 'bot') && !h.f && !h.s);
   const admins = pair(humans.filter(h => has(h, 'sysop')));
-  const ia = pair(w.holders.filter(h => has(h, 'interface-admin')));
-  const crats = pair(w.holders.filter(h => has(h, 'bureaucrat')));
+  const ia = pair(humans.filter(h => has(h, 'interface-admin')));
+  const crats = pair(humans.filter(h => has(h, 'bureaucrat')));
   Object.assign(c, {
     admins: admins.t, adminsA: admins.a, ia: ia.t, iaA: ia.a, crats: crats.t, cratsA: crats.a,
     bots: w.holders.filter(h => has(h, 'bot')).length,
@@ -104,7 +105,9 @@ export const LocalRights = {
     const anyOpen = computed(() => open.value.size > 0);
 
     const cut = computed(() => new Date(Date.now() - Number(days.value) * 86400000).toISOString().slice(0, 19) + 'Z');
-    const holders = w => [...w.holders].sort((a, b) => rank(a) - rank(b) || newest(b).localeCompare(newest(a)) || a.n.localeCompare(b.n));
+    // people first, then bots, the abuse filter and service accounts at the bottom
+    const kind = h => (h.s ? 3 : h.f ? 2 : h.g.includes('bot') ? 1 : 0);
+    const holders = w => [...w.holders].sort((a, b) => kind(a) - kind(b) || rank(a) - rank(b) || newest(b).localeCompare(newest(a)) || a.n.localeCompare(b.n));
     const groupLabel = g => groupNames[g] || g;
     const userLink = (w, n) => 'https://' + (w.domain || (w.wiki + '.org')) + '/wiki/User:' + encodeURIComponent(n.replace(/ /g, '_'));
     const caLink = n => 'https://meta.wikimedia.org/wiki/Special:CentralAuth/' + encodeURIComponent(n);
@@ -207,10 +210,10 @@ export const LocalRights = {
                     <tbody>
                       <tr v-for="h in holders(r.w)" :key="h.n">
                         <td class="nw"><a :href="userLink(r.w, h.n)" target="_blank" rel="noopener">{{ h.n }}</a> <a class="ca" :href="caLink(h.n)" target="_blank" rel="noopener" title="CentralAuth">CA</a></td>
-                        <td><span class="tags"><gs-tag v-for="g in h.g" :key="g" :status="g === 'bot' ? 'notice' : 'info'">{{ groupLabel(g) }}</gs-tag><gs-tag v-if="h.f" status="notice">abuse filter account</gs-tag></span></td>
+                        <td><span class="tags"><gs-tag v-if="h.f">abuse filter account</gs-tag><gs-tag v-else-if="h.s">service account</gs-tag><template v-else><gs-tag v-for="g in h.g" :key="g">{{ groupLabel(g) }}</gs-tag><role-tag v-if="h.r" :role="h.r"/></template></span></td>
                         <td class="nw" :title="h.e ? fmtTs(h.e) + ' UTC' : ''">{{ when(h.e) }}</td>
                         <td class="nw" :title="h.l ? fmtTs(h.l) + ' UTC' : ''">{{ when(h.l) }}</td>
-                        <td class="nw"><gs-tag v-if="h.f" status="notice">not a person</gs-tag><gs-tag v-else-if="newest(h) >= cut" status="success">active {{ ago(newest(h)) }}</gs-tag><gs-tag v-else status="warning">{{ newest(h) ? 'inactive, ' + ago(newest(h)) : 'never active' }}</gs-tag></td>
+                        <td class="nw"><gs-tag v-if="h.f || h.s" status="notice">not a person</gs-tag><gs-tag v-else-if="newest(h) >= cut" status="success">active {{ ago(newest(h)) }}</gs-tag><gs-tag v-else status="warning">{{ newest(h) ? 'inactive, ' + ago(newest(h)) : 'never active' }}</gs-tag></td>
                       </tr>
                     </tbody>
                   </table>
@@ -222,7 +225,7 @@ export const LocalRights = {
         </table>
       </div>
       <pager v-model:page="page" :pages="pages" :total="rows.length"/>
-      <p class="muted small gsnote">Local admins leave out admin bots and abuse filter accounts, which are counted under other accounts. Someone in more than one group is counted in each. An abuse filter account is guessed: an admin account that has never edited, leaving out staff accounts.</p>
+      <p class="muted small gsnote">Admin, interface admin and bureaucrat counts are people only: bots, abuse filter accounts and MediaWiki service accounts (such as Maintenance script or MediaWiki default) are left out. Someone in more than one group is counted in each. An abuse filter account is guessed: an admin account that has never edited, leaving out staff accounts.</p>
     </template>
   </template>
 </div>`

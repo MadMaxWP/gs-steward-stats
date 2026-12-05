@@ -371,7 +371,14 @@ class Listener:
             while self.events and self.events[0].get("recv", 0) < cutoff:
                 self.keys.discard(self.events.popleft()["key"])
             events = list(self.events)
-        return {"events": events, "status": dict(self.status), "now": now_ms()}
+        status = dict(self.status)
+        # when the stream last sent anything at all, for the about page status
+        status["stream_ms"] = int(self.last_seen * 1000)
+        out = {"events": events, "status": status, "now": now_ms()}
+        health = getattr(self.saver, "health", None)
+        if health:
+            out["saver"] = health()
+        return out
 
 
 # ------------------------------------------------------------------ the website side
@@ -382,6 +389,12 @@ web_cache = 2  # seconds, every open tab polls, the listener is only asked this 
 
 
 def feed(since):
+    data = latest()
+    events = [e for e in data.get("events", []) if e.get("recv", 0) > since]
+    return {"events": events, "status": data.get("status") or {"connected": False}, "now": now_ms()}
+
+
+def latest():
     # from redis, where the listener keeps it. if redis has nothing fresh (redis
     # down, or no prefix set) ask the listener directly instead
     with _web_lock:
@@ -397,6 +410,4 @@ def feed(since):
                     old = _web["data"] or {"events": [], "status": {}}
                     data = {**old, "status": {**old.get("status", {}), "connected": False}}
             _web["data"], _web["at"] = data, time.time()
-        data = _web["data"]
-    events = [e for e in data.get("events", []) if e.get("recv", 0) > since]
-    return {"events": events, "status": data.get("status") or {"connected": False}, "now": now_ms()}
+        return _web["data"] or {"events": [], "status": {"connected": False}}

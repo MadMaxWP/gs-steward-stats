@@ -72,16 +72,19 @@ def fetch(dbname):
     try:
         with conn.cursor() as cur:
             cur.execute("SET SESSION max_statement_time = 120")
+            # groups first, one row per user (ug_group index), so the two "latest"
+            # lookups run once per user even when someone is in several groups.
+            # each is a single seek on rev_actor_timestamp / log_actor_time
             cur.execute(
-                "SELECT u.user_name, u.user_editcount, GROUP_CONCAT(DISTINCT g.ug_group) AS grps, "
+                "SELECT u.user_name, u.user_editcount, g.grps, "
                 "(SELECT rev_timestamp FROM revision_userindex WHERE rev_actor = a.actor_id "
                 " ORDER BY rev_timestamp DESC LIMIT 1) AS last_edit, "
                 "(SELECT log_timestamp FROM logging_userindex WHERE log_actor = a.actor_id "
                 " ORDER BY log_timestamp DESC LIMIT 1) AS last_log "
-                "FROM user_groups g JOIN user u ON u.user_id = g.ug_user "
-                "LEFT JOIN actor a ON a.actor_user = u.user_id "
-                f"WHERE g.ug_group IN ({marks}) AND (g.ug_expiry IS NULL OR g.ug_expiry > %s) "
-                "GROUP BY u.user_id, u.user_name, u.user_editcount, a.actor_id",
+                "FROM (SELECT ug_user, GROUP_CONCAT(ug_group) AS grps FROM user_groups "
+                f"      WHERE ug_group IN ({marks}) AND (ug_expiry IS NULL OR ug_expiry > %s) GROUP BY ug_user) g "
+                "JOIN user u ON u.user_id = g.ug_user "
+                "LEFT JOIN actor a ON a.actor_user = u.user_id",
                 [*groups, now],
             )
             found = cur.fetchall()

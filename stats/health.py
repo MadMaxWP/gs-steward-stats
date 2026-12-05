@@ -68,8 +68,12 @@ def check():
     if database == "down":
         backup = "down"
 
+    # newest of the listener's own note and the feed itself, so it's right even
+    # when the listener was just restarted and only has the feed from redis
+    last_event = max([st.get("last_event_ms") or 0] + [e.get("recv", 0) for e in feed.get("events") or []])
+
     parts = [
-        {"id": "listener", "state": listener, "last_event": iso_ms(st.get("last_event_ms"))},
+        {"id": "listener", "state": listener, "last_event": iso_ms(last_event)},
         {"id": "saving", "state": saving, "last_saved": meta.get("last_live")},
         {"id": "backup", "state": backup, "last_run": meta.get("last_update")},
         {"id": "database", "state": database},
@@ -79,8 +83,12 @@ def check():
     return {"overall": "ok" if overall == "off" else overall, "parts": parts, "checked": iso_ms(now)}
 
 
-def status():
+min_gap = 3  # the refresh button can force a new check, but not more often than this
+
+
+def status(force=False):
     with _lock:
-        if _last["data"] is None or time.time() - _last["at"] >= keep:
+        since = time.time() - _last["at"]
+        if _last["data"] is None or since >= keep or (force and since >= min_gap):
             _last["data"], _last["at"] = check(), time.time()
         return _last["data"]

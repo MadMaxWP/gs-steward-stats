@@ -76,6 +76,21 @@ def get(key):
     return json.loads(raw) if raw else None
 
 
+def state():
+    # "off" when the tool isn't set up for redis, otherwise "ok" or "down"
+    if redis is None or not settings.redis_prefix:
+        return "off"
+    r = client()
+    if r is None:
+        return "down"  # skipped for a few seconds after a failure
+    try:
+        r.ping()
+        return "ok"
+    except Exception as e:
+        failed(e)
+        return "down"
+
+
 def put(key, value, ttl):
     r = client()
     if r is None:

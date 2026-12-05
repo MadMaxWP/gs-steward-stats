@@ -26,5 +26,5 @@ export const icons = {
   sun: ic('cdxIconSun', 'cdxIconBright', 'cdxIconLightbulb'), moon: ic('cdxIconMoon', 'cdxIconClock'), logOut: ic('cdxIconLogOut', 'cdxIconClose'),
   logIn: ic('cdxIconLogIn', 'cdxIconUserAvatar'), key: ic('cdxIconKey', 'cdxIconLock'), star: ic('cdxIconStar'),
   unstar: ic('cdxIconUnStar', 'cdxIconStar'), bell: ic('cdxIconBell', 'cdxIconNotice'),
-  up: ic('cdxIconCollapse', 'cdxIconUpTriangle', 'cdxIconArrowUp')
+  up: ic('cdxIconCollapse', 'cdxIconUpTriangle', 'cdxIconArrowUp'), down: ic('cdxIconExpand', 'cdxIconDownTriangle', 'cdxIconArrowDown')
 };

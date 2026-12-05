@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 import pymysql
 from flask import Blueprint, Response, jsonify, request, stream_with_context
 
-from stats import auth, db, gsaccess, health, live, localadmins, people, pool, queries, rights
+from stats import auth, db, gsaccess, health, live, localadmins, localrights, people, pool, queries, rights
 from stats.cache import cached
 from stats.wikimedia import fetch_config
 
@@ -247,6 +247,13 @@ def export(f):
 @bp.route("/live")
 def live_feed():
     return jsonify(live.feed(int_arg("since", 0, 0, 10 ** 15)))
+
+
+@bp.route("/local-rights")
+def local_rights():
+    # the update job reads the replicas, this only reads toolsdb. kept 15 minutes
+    data, ts = cached(("local-rights",), 900, localrights.overview, force(), shared=False)
+    return jsonify({**data, "cached_at": stamp(ts)})
 
 
 @bp.route("/status")

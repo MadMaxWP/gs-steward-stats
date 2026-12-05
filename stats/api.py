@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 import pymysql
 from flask import Blueprint, Response, jsonify, request, stream_with_context
 
-from stats import auth, db, gsaccess, live, localadmins, people, pool, queries, rights
+from stats import auth, db, gsaccess, health, live, localadmins, people, pool, queries, rights
 from stats.cache import cached
 from stats.wikimedia import fetch_config
 
@@ -247,3 +247,9 @@ def export(f):
 @bp.route("/live")
 def live_feed():
     return jsonify(live.feed(int_arg("since", 0, 0, 10 ** 15)))
+
+
+@bp.route("/status")
+def tool_status():
+    # states and times only, see health.py
+    return jsonify(health.status())

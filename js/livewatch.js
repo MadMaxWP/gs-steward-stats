@@ -97,11 +97,17 @@ export function every(ms, fn) {
   };
 }
 
+// the live feed page already polls, it hands over where it got to so this
+// watcher doesn't fetch the same actions again while that page is open
+export const syncSince = now => { since = Math.max(since, now - 20000); };
+
 const fast = 5000, slow = 10000;
 let busy = false, ticker = null;
 
 async function poll() {
   if (busy) return;
+  // on the live feed page that page does the polling and the alerts
+  if (route.value.name === 'live') { markSeen(); return; }
   busy = true;
   try {
     const d = await api('live', { since });

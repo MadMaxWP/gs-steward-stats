@@ -87,6 +87,13 @@ export function commentParts(c, domain) {
   return out;
 }
 
+// mediawiki's log_deleted bits: 1 the action and target, 2 the reason. the server
+// already cleared what was hidden, this only says so the way mediawiki does
+export const hiddenAction = a => ((a.log_deleted || 0) & 1) !== 0;
+export const hiddenReason = a => ((a.log_deleted || 0) & 2) !== 0;
+export const removedAction = '(log details removed)';
+export const removedReason = '(reason removed)';
+
 // the log line as a list of text/link parts
 export function sentence(a, withUser) {
   const d = a.domain || 'meta.wikimedia.org';
@@ -97,6 +104,7 @@ export function sentence(a, withUser) {
   const text = v => out.push({ v });
   const link = (v, h) => out.push({ v, href: h });
   const bold = v => out.push({ v, cls: 'em' });
+  const gone = v => out.push({ v, cls: 'history-deleted' });
   const page = () => link(t, wikiLink(d, t));
   const userLink = n => link(n, wikiLink(d, 'User:' + n));
 
@@ -108,7 +116,10 @@ export function sentence(a, withUser) {
     link('contribs', 'https://' + d + '/wiki/Special:Contributions/' + enc(a.actor));
     text(')');
   }
-  if (ty === 'delete') {
+  if (hiddenAction(a)) {
+    text(' ');
+    gone(removedAction);
+  } else if (ty === 'delete') {
     if (ac === 'restore') { text(' restored page '); page(); }
     else if (ac === 'revision' || ac === 'event') {
       const n = Array.isArray(p.ids) ? p.ids.length : (p.ids ? 1 : 0);
@@ -168,16 +179,17 @@ export function sentence(a, withUser) {
   } else {
     text(' performed ' + ty + '/' + ac + ' on '); page();
   }
-  if (a.comment) { text(' ('); commentParts(a.comment, d).forEach(s => out.push(s)); text(')'); }
+  if (hiddenReason(a)) { text(' '); gone(removedReason); }
+  else if (a.comment) { text(' ('); commentParts(a.comment, d).forEach(s => out.push(s)); text(')'); }
   return out;
 }
 
-export const paramText = a => Object.entries(a.params || {})
+export const paramText = a => (hiddenAction(a) ? '' : Object.entries(a.params || {})
   .filter(([k]) => k !== 'legacy')
   .map(([k, v]) => k + ': ' + (Array.isArray(v) ? v.join(', ') : (v && typeof v === 'object') ? JSON.stringify(v) : v))
-  .join('; ');
+  .join('; '));
 export const permalink = r => (r.domain ? 'https://' + r.domain + '/wiki/Special:Redirect/' + (r.log_type === 'sr' ? 'revision/' : 'logid/') + r.log_id : '#');
-export const targetLink = r => (r.domain ? wikiLink(r.domain, r.title || '') : '#');
+export const targetLink = r => (r.domain && !hiddenAction(r) ? wikiLink(r.domain, r.title || '') : '#');
 
 // activity level from the last recorded action, same scale for stewards and gs.
 // closed/locked wikis count here, matching the gs inactivity rule

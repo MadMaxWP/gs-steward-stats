@@ -93,6 +93,7 @@ schema = [
         title VARCHAR(512) NOT NULL DEFAULT '',
         comment TEXT NULL,
         params MEDIUMTEXT NULL,
+        log_deleted TINYINT UNSIGNED NOT NULL DEFAULT 0,
         UNIQUE KEY uq_wiki_log (wiki, log_id),
         KEY idx_actor_ts (actor, log_timestamp),
         KEY idx_ts (log_timestamp),
@@ -119,12 +120,31 @@ schema = [
 # the replica is the real copy, so it overwrites whatever the listener saved first
 insert_action = (
     "INSERT INTO gs_actions "
-    "(wiki, log_id, actor, log_type, log_action, log_timestamp, namespace, title, comment, params) "
-    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
+    "(wiki, log_id, actor, log_type, log_action, log_timestamp, namespace, title, comment, params, log_deleted) "
+    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
     "ON DUPLICATE KEY UPDATE actor = VALUES(actor), log_type = VALUES(log_type), log_action = VALUES(log_action), "
     "log_timestamp = VALUES(log_timestamp), namespace = VALUES(namespace), title = VALUES(title), "
-    "comment = VALUES(comment), params = VALUES(params)"
+    "comment = VALUES(comment), params = VALUES(params), log_deleted = VALUES(log_deleted)"
 )
+
+# mediawiki's log_deleted bits. 8 only says the others were set by oversight
+DELETED_ACTION, DELETED_COMMENT, DELETED_USER, DELETED_RESTRICTED = 1, 2, 4, 8
+
+
+def scrub(bits, title, comment, params):
+    # what was hidden on the wiki is not kept here either, not just not shown
+    bits = int(bits or 0)
+    if bits & DELETED_ACTION:
+        title, params = "", None
+    if bits & DELETED_COMMENT:
+        comment = None
+    return title, comment, params
+
+
+def ensure_deleted_column():
+    # instant on mariadb 10.3+, no table copy. for setups made before hiding was tracked
+    with cursor() as cur:
+        cur.execute("ALTER TABLE gs_actions ADD COLUMN IF NOT EXISTS log_deleted TINYINT UNSIGNED NOT NULL DEFAULT 0")
 
 
 @contextmanager
@@ -148,6 +168,7 @@ def init_schema(conn):
             pass  # already there
         # the listener keeps its place in the stream here, that's longer than 255
         cur.execute("ALTER TABLE gs_meta MODIFY v VARCHAR(1000) NOT NULL")
+        cur.execute("ALTER TABLE gs_actions ADD COLUMN IF NOT EXISTS log_deleted TINYINT UNSIGNED NOT NULL DEFAULT 0")
 
 
 def set_meta(key, value=None):
@@ -330,7 +351,7 @@ def fetch_wiki(dbname, domain, rules, since):
             cur.execute(
                 f"""
                 SELECT l.log_id, l.log_actor, l.log_type, l.log_action, l.log_timestamp,
-                       l.log_namespace, l.log_title, c.comment_text, l.log_params
+                       l.log_namespace, l.log_title, c.comment_text, l.log_params, l.log_deleted
                 FROM logging_userindex l
                 LEFT JOIN comment_logging c ON c.comment_id = l.log_comment_id
                 WHERE l.log_actor IN ({id_ph})
@@ -343,18 +364,21 @@ def fetch_wiki(dbname, domain, rules, since):
     finally:
         conn.close()  # closed before this worker moves on to the next wiki
     keep = []
-    for log_id, actor_id, ltype, laction, lts, ns, title, comment, params in raw:
+    for log_id, actor_id, ltype, laction, lts, ns, title, comment, params, bits in raw:
         actor = actors.get(int(actor_id))
         ts = parse_ts(dec(lts))
-        if actor is None or ts is None or not allowed(rules, actor, dbname, ts):
+        bits = int(bits or 0)
+        if actor is None or ts is None or not allowed(rules, actor, dbname, ts) or bits & DELETED_USER:
             continue
-        keep.append((log_id, actor, ltype, laction, ts, int(ns or 0), title, comment, params))
+        title, comment, params = scrub(bits, title, comment, params)
+        keep.append((log_id, actor, ltype, laction, ts, int(ns or 0), title, comment, params, bits))
     # only ask the api for namespace names when a title actually needs a prefix
     names = ns_names(domain) if any(k[5] != 0 for k in keep) else {}
     out = [
         (dbname, int(log_id), actor, dec(ltype), dec(laction), ts, ns,
-         full_title(ns, dec(title), names)[:512], dec(comment), logparams.to_json(params))
-        for log_id, actor, ltype, laction, ts, ns, title, comment, params in keep
+         full_title(ns, dec(title), names)[:512] if dec(title) else "", dec(comment),
+         logparams.to_json(params) if params is not None else None, bits)
+        for log_id, actor, ltype, laction, ts, ns, title, comment, params, bits in keep
     ]
     return out, time.time() - started
 
@@ -368,6 +392,7 @@ def save_rows(found):
 
 
 def backfill(only_users=None, only_wikis=None, since=None, workers=4, resume=False, after=None, locked_only=False):
+    ensure_deleted_column()
     with cursor() as cur:
         cur.execute("SELECT name FROM gs_users WHERE is_current = 1")
         users = [r[0] for r in cur.fetchall()]
@@ -428,6 +453,142 @@ def backfill(only_users=None, only_wikis=None, since=None, workers=4, resume=Fal
     set_meta("last_backfill")
     print(f"Fetched {total} rows")
     return total
+
+
+# ------------------------------------------------------------------ hidden log entries
+
+hidden_live_key = "live-hidden"   # redis: recently hidden entries, so the live feed drops them too
+
+
+def check_wiki_hidden(dbname, domain, since):
+    # compare our copy of one wiki's entries with the replica, by log_id (primary key).
+    # returns (dropped, hidden, restored, recent_keys)
+    with cursor() as cur:
+        sql = "SELECT log_id, log_deleted, log_timestamp FROM gs_actions WHERE wiki = %s AND log_type <> 'sr'"
+        args = [dbname]
+        if since:
+            sql += " AND log_timestamp >= %s"
+            args.append(since)
+        cur.execute(sql, args)
+        ours = {int(i): (int(b or 0), ts) for i, b, ts in cur.fetchall()}
+    if not ours:
+        return 0, 0, 0, {}
+    theirs, unhidden = {}, []
+    conn = toolforge.connect(dbname + "_p", "analytics", connect_timeout=10, read_timeout=180, write_timeout=60)
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SET SESSION max_statement_time = 120")
+            ids = sorted(ours)
+            for i in range(0, len(ids), 1000):
+                chunk = ids[i:i + 1000]
+                cur.execute(
+                    "SELECT log_id, log_deleted FROM logging WHERE log_id IN (" + ",".join(["%s"] * len(chunk)) + ")",
+                    chunk,
+                )
+                for log_id, bits in cur.fetchall():
+                    theirs[int(log_id)] = int(bits or 0)
+            # shown again on the wiki: read back what we had cleared
+            unhidden = [i for i, b in theirs.items() if ours[i][0] & ~b & (DELETED_ACTION | DELETED_COMMENT)]
+            back = {}
+            for i in range(0, len(unhidden), 500):
+                chunk = unhidden[i:i + 500]
+                cur.execute(
+                    "SELECT l.log_id, l.log_namespace, l.log_title, c.comment_text, l.log_params FROM logging l "
+                    "LEFT JOIN comment_logging c ON c.comment_id = l.log_comment_id "
+                    "WHERE l.log_id IN (" + ",".join(["%s"] * len(chunk)) + ")",
+                    chunk,
+                )
+                for log_id, ns, title, comment, params in cur.fetchall():
+                    back[int(log_id)] = (int(ns or 0), dec(title), dec(comment), params)
+    finally:
+        conn.close()
+
+    # an entry missing from the replica (replication lag for a fresh one) is left alone
+    changed = {i: b for i, b in theirs.items() if b != ours[i][0]}
+    if not changed:
+        return 0, 0, 0, {}
+    names = ns_names(domain) if back else {}
+    dropped = hidden = restored = 0
+    recent = {}
+    recent_from = now_naive() - timedelta(hours=13)
+
+    def go(c):
+        nonlocal dropped, hidden, restored
+        with c.cursor() as cur:
+            for log_id, bits in changed.items():
+                if bits & DELETED_USER:
+                    # who did it is hidden: not shown on the wiki, so not counted here
+                    cur.execute("DELETE FROM gs_actions WHERE wiki = %s AND log_id = %s", (dbname, log_id))
+                    dropped += 1
+                else:
+                    sets, args = ["log_deleted = %s"], [bits]
+                    if bits & DELETED_ACTION:
+                        sets += ["title = ''", "params = NULL"]
+                    if bits & DELETED_COMMENT:
+                        sets.append("comment = NULL")
+                    old = ours[log_id][0]
+                    if log_id in back:
+                        ns, title, comment, params = back[log_id]
+                        if old & DELETED_ACTION and not bits & DELETED_ACTION:
+                            sets += ["title = %s", "params = %s"]
+                            args += [full_title(ns, title, names)[:512], logparams.to_json(params)]
+                        if old & DELETED_COMMENT and not bits & DELETED_COMMENT:
+                            sets.append("comment = %s")
+                            args.append(comment)
+                    cur.execute(f"UPDATE gs_actions SET {', '.join(sets)} WHERE wiki = %s AND log_id = %s", args + [dbname, log_id])
+                    if bits & ~old & (DELETED_ACTION | DELETED_COMMENT):
+                        hidden += 1
+                    else:
+                        restored += 1
+                if bits and ours[log_id][1] and ours[log_id][1] >= recent_from:
+                    recent[f"{dbname}:{log_id}"] = bits
+    pool.writer().retry(go)
+    return dropped, hidden, restored, recent
+
+
+def recheck_hidden(days=90, full=False, workers=4):
+    # entries are often hidden on the wikis days after we saved them. every update
+    # run checks the last `days`. full=True checks everything, only when run by hand
+    ensure_deleted_column()
+    since = None if full else days_ago(days)
+    with cursor() as cur:
+        sql = ("SELECT DISTINCT a.wiki, w.domain FROM gs_actions a LEFT JOIN gs_wikis w ON w.dbname = a.wiki "
+               "WHERE a.log_type <> 'sr'")
+        if since:
+            cur.execute(sql + " AND a.log_timestamp >= %s ORDER BY a.wiki", [since])
+        else:
+            cur.execute(sql + " ORDER BY a.wiki")
+        wikis = [(d, dom or "") for d, dom in cur.fetchall()]
+    load_ns()
+    totals = [0, 0, 0]
+    recent = {}
+    lock = threading.Lock()
+
+    def one(item):
+        dbname, domain = item
+        try:
+            d, h, r, rec = check_wiki_hidden(dbname, domain, since)
+        except Exception as e:
+            print(f"Hidden check for {dbname} failed: {str(e)[:120]}", file=sys.stderr)
+            return
+        with lock:
+            totals[0] += d
+            totals[1] += h
+            totals[2] += r
+            recent.update(rec)
+
+    with ThreadPoolExecutor(max_workers=workers) as ex:
+        list(ex.map(one, wikis))
+    save_ns()
+    if recent:
+        # the live feed is a separate copy, kept 12 hours. tell the website what to drop
+        old = cache.get(hidden_live_key) or {}
+        cache.put(hidden_live_key, {**old, **recent}, 13 * 3600)
+    if any(totals):
+        cache.bump_version(sync.iso_now())
+    what = "all actions" if full else f"the last {days} days"
+    print(f"Hidden entries ({what}): {totals[0]} removed (performer hidden), {totals[1]} newly hidden, {totals[2]} changed back")
+    return totals
 
 
 # ------------------------------------------------------------------ prune
@@ -494,6 +655,14 @@ def days_ago(n):
     return (datetime.now(timezone.utc) - timedelta(days=n)).strftime("%Y%m%d%H%M%S")
 
 
+def hidden_check(days=90):
+    # never lets the update fail, the actions themselves are already saved
+    try:
+        recheck_hidden(days=days)
+    except Exception as e:
+        print("Could not check for hidden log entries:", e)
+
+
 def refresh_rights(force=False, only=None):
     # after the update itself, so a slow replica here never holds up the actions
     try:
@@ -524,6 +693,9 @@ def main():
     r = sub.add_parser("rights", help="read local admins, crats, interface admins, bots etc from the replicas")
     r.add_argument("--force", action="store_true", help=f"read every wiki, not only those older than {localrights.max_age} hours")
     r.add_argument("--wiki", action="append", help="only this wiki dbname (can be given more than once)")
+    h = sub.add_parser("hidden", help="clear log entries that were hidden (revision deleted or suppressed) on the wikis")
+    h.add_argument("--days", type=int, default=90, help="check actions from the last N days (default 90)")
+    h.add_argument("--all", action="store_true", help="check every action, not only recent ones (by hand, once)")
     sub.add_parser("all", help="init, sync, full backfill and prune, for a fresh setup")
     sub.add_parser("summary", help="work out the page numbers into gs_summary (the other commands do this at the end)")
     args = p.parse_args()
@@ -566,6 +738,7 @@ def main():
             backfill(only_users=set(new), workers=args.workers)
         backfill(since=days_ago(args.days), workers=args.workers)
         prune()
+        hidden_check()
         try:
             gone = people.purge(force=True)
             print(f"People page: removed {gone} entries older than {people.keep_days} days")
@@ -573,11 +746,13 @@ def main():
             print("Could not clean up the people table:", e)
         set_meta("last_update")
         refresh_rights(force=False)
+    if args.cmd == "hidden":
+        recheck_hidden(days=args.days, full=args.all)
     if args.cmd == "rights":
         refresh_rights(force=args.force, only=set(args.wiki) if args.wiki else None)
     if args.cmd in ("prune", "all"):
         prune()
-    if args.cmd != "init":
+    if args.cmd not in ("init", "rights"):
         summarize()
     pool.shutdown()
 

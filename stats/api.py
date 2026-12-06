@@ -206,9 +206,12 @@ def export(f):
             for r in queries.stream_actions(f, cur):
                 params = queries.parse_json(r["params"])
                 domain = r["domain"] or ""
+                bits = int(r.get("log_deleted") or 0)
                 w.writerow([
-                    r["ts"], r["wiki"], domain, r["actor"], r["role"], r["log_type"], r["log_action"], r["title"],
-                    "yes" if r["locked"] else "no", r["comment"] or "", json.dumps(params, ensure_ascii=False),
+                    r["ts"], r["wiki"], domain, r["actor"], r["role"], r["log_type"], r["log_action"],
+                    "(log details removed)" if bits & 1 else r["title"],
+                    "yes" if r["locked"] else "no", "(reason removed)" if bits & 2 else (r["comment"] or ""),
+                    "" if bits & 1 else json.dumps(params, ensure_ascii=False),
                     f"https://{domain}/wiki/Special:Redirect/logid/{r['log_id']}" if domain else "",
                 ])
                 n += 1

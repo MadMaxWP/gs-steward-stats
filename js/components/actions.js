@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { api, apiUrl } from '../api.js';
 import { CdxButton, CdxCard, CdxField, CdxIcon, CdxLookup, CdxMessage, CdxSelect, CdxTable, CdxTextInput, CdxToggleButtonGroup, icons } from '../codex.js';
 import { fmtDay, fmtTime, fmtTs, lsGet, lsSet, num } from '../format.js';
-import { actionCats, actionLabel, commentParts, paramText, permalink, roleName, sentence, targetLink, toneOf } from '../logs.js';
+import { actionCats, actionLabel, commentParts, hiddenAction, hiddenReason, paramText, permalink, removedAction, removedReason, roleName, sentence, targetLink, toneOf } from '../logs.js';
 import { setQuery, store } from '../store.js';
 import { Pager } from './common.js';
 
@@ -40,8 +40,8 @@ export const ActionList = {
       return out;
     });
     const key = r => r.key || (r.wiki + ':' + r.log_id);
-    const comment = r => commentParts(r.comment, r.domain || 'meta.wikimedia.org');
-    return { cols, days, key, comment, fmtTs, fmtTime, permalink, targetLink, actionLabel, paramText, toneOf, roleName, icons };
+    const comment = r => (hiddenReason(r) ? [{ v: removedReason, cls: 'history-deleted' }] : commentParts(r.comment, r.domain || 'meta.wikimedia.org'));
+    return { cols, days, key, comment, fmtTs, fmtTime, permalink, targetLink, actionLabel, paramText, toneOf, roleName, hiddenAction, removedAction, icons };
   },
   template: `
 <div>
@@ -64,7 +64,7 @@ export const ActionList = {
   <template #item-actor="{ row }"><span class="nw"><a :href="'#/user/' + encodeURIComponent(row.actor)">{{ row.actor }}</a> <role-tag v-if="row.role" :role="row.role"/></span></template>
   <template #item-wiki="{ row }"><span class="nw"><a class="mono" :href="'#/project/' + encodeURIComponent(row.wiki)">{{ row.wiki }}</a> <gs-tag v-if="row.locked" status="warning">Closed/Locked</gs-tag></span></template>
   <template #item-action="{ row }"><span class="nw"><span class="ico" :class="'t-' + toneOf(row).tone"><cdx-icon :icon="toneOf(row).icon" size="small"/></span> {{ actionLabel(row) }}</span></template>
-  <template #item-title="{ row }"><a :href="targetLink(row)" target="_blank" rel="noopener">{{ row.title }}</a></template>
+  <template #item-title="{ row }"><span v-if="hiddenAction(row)" class="history-deleted">{{ removedAction }}</span><a v-else :href="targetLink(row)" target="_blank" rel="noopener">{{ row.title }}</a></template>
   <template #item-comment="{ row }"><span class="sent"><template v-for="(s, i) in comment(row)" :key="i"><a v-if="s.href" :href="s.href" :class="s.cls" target="_blank" rel="noopener">{{ s.v }}</a><span v-else :class="s.cls">{{ s.v }}</span></template></span></template>
   <template #item-details="{ row }"><span class="muted mono">{{ paramText(row) }}</span></template>
   <template #item-link="{ row }"><a :href="permalink(row)" target="_blank" rel="noopener" aria-label="Open log entry" v-tooltip="'Open log entry'"><cdx-icon :icon="icons.ext" size="small"/></a></template>

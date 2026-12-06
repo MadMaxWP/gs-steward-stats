@@ -390,9 +390,30 @@ _web_lock = threading.Lock()
 web_cache = 2  # seconds, every open tab polls, the listener is only asked this often
 
 
+def hide(events):
+    # entries hidden on the wikis after the listener saw them. the update job
+    # finds them and lists them in redis for 13 hours, longer than the feed keeps anything
+    gone = cache.get("live-hidden") or {}
+    if not gone:
+        return events
+    out = []
+    for e in events:
+        bits = gone.get(e.get("key"))
+        if not bits:
+            out.append(e)
+        elif not bits & 4:  # performer hidden: dropped, like in the database
+            e = dict(e, log_deleted=bits)
+            if bits & 1:
+                e.update(title="", params={})
+            if bits & 2:
+                e["comment"] = ""
+            out.append(e)
+    return out
+
+
 def feed(since):
     data = latest()
-    events = [e for e in data.get("events", []) if e.get("recv", 0) > since]
+    events = hide([e for e in data.get("events", []) if e.get("recv", 0) > since])
     return {"events": events, "status": data.get("status") or {"connected": False}, "now": now_ms()}
 
 

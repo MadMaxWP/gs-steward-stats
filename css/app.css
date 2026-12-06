@@ -298,3 +298,6 @@ th[aria-sort=descending] .lr-sort::after { content: ' ▼'; font-size: .7em; }
 .lr-legend { font-size: var(--font-size-small, .875rem); color: var(--color-subtle, #54595d); margin: 0 0 8px; }
 .lr-zero { color: var(--color-error, #bf3c2c); font-weight: 700; }
 .lr-muted { color: var(--color-placeholder, #72777d); }
+
+/* parts of a log entry hidden on the wiki (revision deletion / suppression), as mediawiki shows them */
+.history-deleted { text-decoration: line-through; color: var(--color-subtle, #54595d); }

@@ -120,7 +120,7 @@ def parse_cursor(s):
 
 action_cols = (
     "SELECT a.id, a.wiki, a.log_id, a.actor, a.log_type, a.log_action, a.log_timestamp AS ts, "
-    "a.namespace, a.title, a.comment, a.params, w.domain, u.role AS role, "
+    "a.namespace, a.title, a.comment, a.params, a.log_deleted, w.domain, u.role AS role, "
     f"{locked} AS locked "
 )
 
@@ -221,7 +221,7 @@ def overview_live():
     )
     members = db.rows("SELECT name, first_granted, role FROM gs_users WHERE is_current = 1 ORDER BY name")
     last_rows = db.rows(
-        "SELECT a.actor, a.wiki, a.log_type, a.log_action, a.title, a.log_timestamp AS ts, w.domain "
+        "SELECT a.actor, a.wiki, a.log_type, a.log_action, a.title, a.log_deleted, a.log_timestamp AS ts, w.domain "
         "FROM gs_actions a JOIN (SELECT actor, MAX(log_timestamp) AS mt FROM gs_actions GROUP BY actor) m "
         "ON m.actor = a.actor AND m.mt = a.log_timestamp LEFT JOIN gs_wikis w ON w.dbname = a.wiki"
     )

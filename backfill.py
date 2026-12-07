@@ -375,7 +375,8 @@ def fetch_wiki(dbname, domain, rules, since):
     # only ask the api for namespace names when a title actually needs a prefix
     names = ns_names(domain) if any(k[5] != 0 for k in keep) else {}
     out = [
-        (dbname, int(log_id), actor, dec(ltype), dec(laction), ts, ns,
+        # the replica gives a null action when it was hidden on the wiki, the column wants a string
+        (dbname, int(log_id), actor, dec(ltype), dec(laction) or "", ts, ns,
          full_title(ns, dec(title), names)[:512] if dec(title) else "", dec(comment),
          logparams.to_json(params) if params is not None else None, bits)
         for log_id, actor, ltype, laction, ts, ns, title, comment, params, bits in keep

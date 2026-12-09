@@ -98,6 +98,10 @@ export const UsersPage = {
   <section class="panel" v-if="d">
     <cache-bar :at="d.cached_at" :busy="busy" @refresh="load(true)"/>
     <cdx-message v-if="inactive" type="warning" :allow-user-dismiss="false" class="mb">{{ inactive }} global sysop{{ inactive === 1 ? ' has' : 's have' }} no recorded action in the last 6 months on active or closed/locked GS projects, which meets the inactivity criterion for removal.</cdx-message>
+    <cdx-message v-if="d.removed && d.removed.length" type="notice" :allow-user-dismiss="false" class="mb">
+      Recently removed, not counted in this list:
+      <template v-for="(r, i) in d.removed" :key="r.name"><a :href="'#/user/' + encodeURIComponent(r.name)">{{ r.name }}</a><span class="muted">{{ ' ' }}({{ roleName(r.role) }}, rights removed {{ ago(r.left_at) }}, data deleted after {{ fmtTs(r.delete_after) }} UTC)</span><template v-if="i < d.removed.length - 1">, </template></template>
+    </cdx-message>
     <div class="toolbar">
       <div class="grp">
         <cdx-text-input v-model="q" clearable :start-icon="icons.search" placeholder="Filter by username"/>

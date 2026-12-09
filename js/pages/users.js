@@ -1,7 +1,7 @@
 import { computed, onMounted, ref, watch } from 'vue';
 import { api } from '../api.js';
 import { CdxButton, CdxCheckbox, CdxIcon, CdxMessage, CdxSelect, CdxTable, CdxTextInput, icons } from '../codex.js';
-import { ago, csvText, downloadText, fmtDate, fmtTime, fmtTs, num, shortMonths } from '../format.js';
+import { ago, csvText, downloadText, fmtDate, fmtTs, num } from '../format.js';
 import { actionLabel, activity, gsInactive, roleName } from '../logs.js';
 import { pins, route, setQuery } from '../store.js';
 import { CacheBar, PeriodPicker, PinButton, periodLabel, periodRange } from '../components/common.js';
@@ -88,15 +88,12 @@ export const UsersPage = {
       ])));
     };
     const label = computed(() => periodLabel(per.value));
-    // last action cell. "de.wiktionary" instead of "dewiktionary", and the exact time links
-    // to that one log entry. summaries made before log_id was kept open the user's log of
-    // that kind instead, until the next rebuild
-    const shortWiki = l => (l.domain ? l.domain.replace(/\.org$/, '') : l.wiki);
-    const shortTs = iso => { const t = new Date(iso); return fmtTime(iso) + ', ' + t.getUTCDate() + ' ' + shortMonths[t.getUTCMonth()] + ' ' + t.getUTCFullYear(); };
+    // last action cell. "x ago" links to that one log entry, the exact time is in its tooltip.
+    // summaries made before log_id was kept open the user's log of that kind instead, until the next rebuild
     const wikiLog = (name, l) => 'https://' + l.domain + '/wiki/Special:Log?type=' + encodeURIComponent(l.log_type)
       + '&subtype=' + encodeURIComponent(l.log_action || '') + '&user=' + encodeURIComponent(name);
     const entryUrl = (name, l) => (!l.domain ? null : l.log_id ? 'https://' + l.domain + '/wiki/Special:Redirect/logid/' + l.log_id : wikiLog(name, l));
-    return { d, err, busy, load, q, level, role, pinnedOnly, per, ranged, label, sort, cols, levelItems, roleItems, rows, inactive, exportCsv, activity, actionLabel, shortWiki, shortTs, wikiLog, entryUrl, roleName, icons, num, ago, fmtDate, fmtTs };
+    return { d, err, busy, load, q, level, role, pinnedOnly, per, ranged, label, sort, cols, levelItems, roleItems, rows, inactive, exportCsv, activity, actionLabel, entryUrl, roleName, icons, num, ago, fmtDate, fmtTs };
   },
   template: `
 <div>
@@ -136,11 +133,8 @@ export const UsersPage = {
       <template #item-locked="{ item }">{{ num(item) }}</template>
       <template #item-last_ts="{ row }">
         <template v-if="row.last">
-          <div>{{ actionLabel(row.last) }} <span class="muted nw">· {{ ago(row.last.ts) }}</span></div>
-          <div class="small nw">
-            <a v-if="row.last.domain" :href="wikiLog(row.name, row.last)" target="_blank" rel="noopener" v-tooltip="'All ' + actionLabel(row.last).toLowerCase() + ' log entries by ' + row.name + ' here'">{{ shortWiki(row.last) }}</a><span v-else>{{ shortWiki(row.last) }}</span>
-            · <a v-if="entryUrl(row.name, row.last)" :href="entryUrl(row.name, row.last)" target="_blank" rel="noopener" v-tooltip="'Open this log entry (time in UTC)'">{{ shortTs(row.last.ts) }}</a><span v-else v-tooltip="'UTC'">{{ shortTs(row.last.ts) }}</span>
-          </div>
+          <div class="small nw">{{ actionLabel(row.last) }}</div>
+          <div class="small nw">{{ row.last.wiki }} · <a v-if="entryUrl(row.name, row.last)" :href="entryUrl(row.name, row.last)" target="_blank" rel="noopener" v-tooltip="fmtTs(row.last.ts) + ' UTC'">{{ ago(row.last.ts) }}</a><span v-else v-tooltip="fmtTs(row.last.ts) + ' UTC'">{{ ago(row.last.ts) }}</span></div>
         </template>
         <span v-else class="muted">none</span>
       </template>

@@ -81,7 +81,9 @@ def overview():
     ver, fresh = queries.data_version(), force()
     data, ts = cached(("overview", ver), 3600, queries.overview, fresh)
     recent, _ = cached(("recent", ver), 3600, lambda: queries.find_actions({}, 0, 15), fresh)
-    return jsonify({**data, "recent": recent, "cached_at": stamp(ts)})
+    # kept apart from the stored overview, and short lived, so nobody stays listed past their time
+    removed, _ = cached(("removed", ver), 600, queries.recently_removed, fresh)
+    return jsonify({**data, "recent": recent, "removed": removed, "cached_at": stamp(ts)})
 
 
 @bp.route("/period")

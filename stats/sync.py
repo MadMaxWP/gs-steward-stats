@@ -302,7 +302,7 @@ def add_to_summary(cur, new, team, info):
             if not u.get("last_ts") or r["ts"] >= u["last_ts"]:
                 u["last_ts"] = r["ts"]
                 u["last"] = {
-                    "wiki": r["wiki"], "domain": w["domain"] or "", "log_type": r["log_type"],
+                    "wiki": r["wiki"], "domain": w["domain"] or "", "log_id": r["log_id"], "log_type": r["log_type"],
                     "log_action": r["log_action"], "title": r["title"], "ts": r["ts"],
                 }
 

@@ -5,8 +5,8 @@ commands (python3 backfill.py <command> --help for the options):
   init       create the database and tables
   sync       refresh the list of current stewards/global sysops and the gs/closed wikis
   backfill   read admin logs from the wiki replicas into gs_actions
-  prune      drop rows that shouldn't be counted (former members, non-gs or private wikis,
-             outside rights periods, while a local admin)
+  prune      drop rows that shouldn't be counted (former members once their grace period
+             is over, non-gs or private wikis, outside rights periods, while a local admin)
   update     sync + backfill of the last few days + prune. the scheduled job in toolforge.yaml runs this
   all        init + sync + full backfill + prune, for a fresh setup
   summary    work out the overview, users and project numbers into gs_summary
@@ -35,11 +35,14 @@ from datetime import datetime, timedelta, timezone
 import pymysql
 import toolforge
 
-from stats import cache, db, localrights, logparams, people, pool, rights, sync, toolsdb, wikimedia
+from stats import cache, db, localrights, logparams, people, pool, rights, settings, sync, toolsdb, wikimedia
 from stats.wikimedia import dec
 
 # log types we keep. revision/log deletion and undeletion are actions under "delete"
 admin_types = ("delete", "block", "protect", "merge", "import", "abusefilter")
+
+# someone who lost their rights stops counting at once, their rows go after this
+grace = timedelta(hours=settings.removal_grace_hours)
 
 # numbers the pages show, worked out once per sync. k is "overview",
 # "projects" or "project:<dbname>", v is json
@@ -68,6 +71,7 @@ schema = [
         first_granted DATETIME NULL,
         is_current TINYINT(1) NOT NULL DEFAULT 1,
         role VARCHAR(16) NOT NULL DEFAULT 'global-sysop',
+        left_at DATETIME NULL,
         updated_at DATETIME NOT NULL
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     """,
@@ -169,6 +173,7 @@ def init_schema(conn):
         # the listener keeps its place in the stream here, that's longer than 255
         cur.execute("ALTER TABLE gs_meta MODIFY v VARCHAR(1000) NOT NULL")
         cur.execute("ALTER TABLE gs_actions ADD COLUMN IF NOT EXISTS log_deleted TINYINT UNSIGNED NOT NULL DEFAULT 0")
+        cur.execute("ALTER TABLE gs_users ADD COLUMN IF NOT EXISTS left_at DATETIME NULL")
 
 
 def set_meta(key, value=None):
@@ -240,30 +245,53 @@ def sync_wikis():
 
 
 def sync_users():
-    # returns the names that weren't current before, they need a full backfill
+    # returns (new, back):
+    #   new  - names that weren't current before and have no rows to build on, they need a full backfill
+    #   back - {name: left_at} for those who got their rights back inside the grace period,
+    #          their rows are still there so only the gap needs reading
     members = wikimedia.fetch_members()
+    if not members:
+        # an empty answer would mark everyone as gone and start their clocks
+        raise RuntimeError("centralauth returned no stewards or global sysops, gs_users left as it is")
+    sync.ensure_left_at()
     current = sorted(members)
     rules = rights.user_rules(wikimedia.fetch_config().get("users", {}), current)
     now = now_naive()
     with cursor() as cur:
-        cur.execute("SELECT name FROM gs_users WHERE is_current = 1")
-        known = {r[0] for r in cur.fetchall()}
+        cur.execute("SELECT name, is_current, left_at FROM gs_users")
+        before = {r[0]: (int(r[1]), r[2]) for r in cur.fetchall()}
 
     def save(c):
         # one transaction, so the pages never see everyone as not current
         with c.cursor() as cur:
+            # whoever is current now and isn't in members below gets left_at = now
+            cur.execute("UPDATE gs_users SET left_at = %s WHERE is_current = 1 AND left_at IS NULL", (now,))
             cur.execute("UPDATE gs_users SET is_current = 0")
             for name in current:
                 firsts = [f for f, _ in rules[name]["groups"]]
                 cur.execute(
-                    "INSERT INTO gs_users (name, first_granted, is_current, role, updated_at) VALUES (%s, %s, 1, %s, %s) "
+                    "INSERT INTO gs_users (name, first_granted, is_current, role, left_at, updated_at) VALUES (%s, %s, 1, %s, NULL, %s) "
                     "ON DUPLICATE KEY UPDATE first_granted = VALUES(first_granted), is_current = 1, "
-                    "role = VALUES(role), updated_at = VALUES(updated_at)",
+                    "role = VALUES(role), left_at = NULL, updated_at = VALUES(updated_at)",
                     (name, min(firsts) if firsts else None, members[name], now),
                 )
     db.write(save)
     set_meta("last_user_sync")
-    return sorted(set(current) - known)
+    new, back = [], {}
+    for name in current:
+        was_current, left_at = before.get(name, (0, None))
+        if was_current:
+            continue
+        if left_at and left_at >= now - grace:
+            back[name] = left_at
+        else:
+            new.append(name)
+    gone = sorted(n for n, (c, _) in before.items() if c and n not in members)
+    if gone:
+        print(f"Lost rights: {', '.join(gone)}. Not counted from now, rows kept for {settings.removal_grace_hours} h")
+    if back:
+        print("Rights back inside the grace period, rows kept:", ", ".join(back))
+    return new, back
 
 
 # ------------------------------------------------------------------ backfill
@@ -605,11 +633,19 @@ def prune():
         return
     rules = rights.user_rules(wikimedia.fetch_config().get("users", {}), names)
     gone = offwiki = outside = local = 0
+    sync.ensure_left_at()
+    cutoff = now_naive() - grace
     with cursor() as cur:
+        # former members keep their rows until the grace period is over. a NULL
+        # left_at on a former member is from before this was tracked, so it goes too
         cur.execute(
-            "DELETE a FROM gs_actions a LEFT JOIN gs_users u ON u.name = a.actor AND u.is_current = 1 WHERE u.name IS NULL"
+            "DELETE a FROM gs_actions a LEFT JOIN gs_users u ON u.name = a.actor "
+            "AND (u.is_current = 1 OR u.left_at >= %s) WHERE u.name IS NULL",
+            (cutoff,),
         )
         gone = cur.rowcount
+        cur.execute("SELECT name, left_at FROM gs_users WHERE is_current = 0 AND left_at >= %s ORDER BY left_at", (cutoff,))
+        waiting = cur.fetchall()
         if have_wikis:
             cur.execute(
                 "DELETE a FROM gs_actions a LEFT JOIN gs_wikis w ON w.dbname = a.wiki "
@@ -639,6 +675,8 @@ def prune():
                         )
                     local += cur.rowcount
     print(f"Pruned {gone} rows of former users, {offwiki} on non-gs wikis, {outside} outside rights periods, {local} as local admin")
+    for name, left_at in waiting:
+        print(f"Kept for now: {name}, lost rights {left_at:%Y-%m-%d %H:%M} UTC, rows go after {left_at + grace:%Y-%m-%d %H:%M} UTC")
 
 
 # ------------------------------------------------------------------ summary
@@ -711,7 +749,7 @@ def main():
             conn.close()
         print("Schema ready")
     if args.cmd in ("sync", "all"):
-        new = sync_users()
+        new, _ = sync_users()
         sync_wikis()
         print(f"Synced users and wikis, new users: {', '.join(new) or '(none)'}")
     if args.cmd == "backfill":
@@ -732,11 +770,15 @@ def main():
     if args.cmd == "all":
         backfill()
     if args.cmd == "update":
-        new = sync_users()
+        new, back = sync_users()
         sync_wikis()
         if new:
             print("New users, full backfill for:", ", ".join(new))
             backfill(only_users=set(new), workers=args.workers)
+        if back:
+            # their old rows are still there, read from a day before they left
+            since = (min(back.values()) - timedelta(days=1)).strftime("%Y%m%d%H%M%S")
+            backfill(only_users=set(back), since=since, workers=args.workers)
         backfill(since=days_ago(args.days), workers=args.workers)
         prune()
         hidden_check()

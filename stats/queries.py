@@ -250,7 +250,7 @@ def overview_live():
     )
     members = db.rows("SELECT name, first_granted, role FROM gs_users WHERE is_current = 1 ORDER BY name")
     last_rows = db.rows(
-        "SELECT a.actor, a.wiki, a.log_type, a.log_action, a.title, a.log_deleted, a.log_timestamp AS ts, w.domain "
+        "SELECT a.actor, a.wiki, a.log_id, a.log_type, a.log_action, a.title, a.log_deleted, a.log_timestamp AS ts, w.domain "
         "FROM gs_actions a JOIN (SELECT actor, MAX(log_timestamp) AS mt FROM gs_actions GROUP BY actor) m "
         "ON m.actor = a.actor AND m.mt = a.log_timestamp LEFT JOIN gs_wikis w ON w.dbname = a.wiki"
     )
@@ -282,7 +282,7 @@ def overview_live():
             "last_ts": s.get("last_ts"),
             "wikis": s.get("wikis") or 0,
             "last": {
-                "wiki": lr["wiki"], "domain": lr["domain"] or "", "log_type": lr["log_type"],
+                "wiki": lr["wiki"], "domain": lr["domain"] or "", "log_id": lr["log_id"], "log_type": lr["log_type"],
                 "log_action": lr["log_action"], "title": lr["title"], "ts": lr["ts"],
             } if lr else None,
         })

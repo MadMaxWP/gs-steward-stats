@@ -1,8 +1,8 @@
 import { computed, onMounted, ref, watch } from 'vue';
 import { api } from '../api.js';
 import { CdxButton, CdxCheckbox, CdxIcon, CdxMessage, CdxSelect, CdxTable, CdxTextInput, icons } from '../codex.js';
-import { ago, csvText, downloadText, fmtDate, fmtTs, num } from '../format.js';
-import { activity, gsInactive, roleName } from '../logs.js';
+import { ago, csvText, downloadText, fmtDate, fmtTime, fmtTs, num, shortMonths } from '../format.js';
+import { actionLabel, activity, gsInactive, roleName } from '../logs.js';
 import { pins, route, setQuery } from '../store.js';
 import { CacheBar, PeriodPicker, PinButton, periodLabel, periodRange } from '../components/common.js';
 
@@ -88,7 +88,15 @@ export const UsersPage = {
       ])));
     };
     const label = computed(() => periodLabel(per.value));
-    return { d, err, busy, load, q, level, role, pinnedOnly, per, ranged, label, sort, cols, levelItems, roleItems, rows, inactive, exportCsv, activity, roleName, icons, num, ago, fmtDate, fmtTs };
+    // last action cell. "de.wiktionary" instead of "dewiktionary", and the exact time links
+    // to that one log entry. summaries made before log_id was kept open the user's log of
+    // that kind instead, until the next rebuild
+    const shortWiki = l => (l.domain ? l.domain.replace(/\.org$/, '') : l.wiki);
+    const shortTs = iso => { const t = new Date(iso); return fmtTime(iso) + ', ' + t.getUTCDate() + ' ' + shortMonths[t.getUTCMonth()] + ' ' + t.getUTCFullYear(); };
+    const wikiLog = (name, l) => 'https://' + l.domain + '/wiki/Special:Log?type=' + encodeURIComponent(l.log_type)
+      + '&subtype=' + encodeURIComponent(l.log_action || '') + '&user=' + encodeURIComponent(name);
+    const entryUrl = (name, l) => (!l.domain ? null : l.log_id ? 'https://' + l.domain + '/wiki/Special:Redirect/logid/' + l.log_id : wikiLog(name, l));
+    return { d, err, busy, load, q, level, role, pinnedOnly, per, ranged, label, sort, cols, levelItems, roleItems, rows, inactive, exportCsv, activity, actionLabel, shortWiki, shortTs, wikiLog, entryUrl, roleName, icons, num, ago, fmtDate, fmtTs };
   },
   template: `
 <div>
@@ -126,7 +134,16 @@ export const UsersPage = {
       <template #item-c90="{ item }">{{ num(item) }}</template>
       <template #item-wikis="{ item }">{{ num(item) }}</template>
       <template #item-locked="{ item }">{{ num(item) }}</template>
-      <template #item-last_ts="{ row }"><span v-if="row.last" class="muted" v-tooltip="fmtTs(row.last.ts) + ' UTC'">{{ ago(row.last.ts) }}, {{ row.last.log_type }}/{{ row.last.log_action }} on {{ row.last.wiki }}</span><span v-else class="muted">none</span></template>
+      <template #item-last_ts="{ row }">
+        <template v-if="row.last">
+          <div>{{ actionLabel(row.last) }} <span class="muted nw">· {{ ago(row.last.ts) }}</span></div>
+          <div class="small nw">
+            <a v-if="row.last.domain" :href="wikiLog(row.name, row.last)" target="_blank" rel="noopener" v-tooltip="'All ' + actionLabel(row.last).toLowerCase() + ' log entries by ' + row.name + ' here'">{{ shortWiki(row.last) }}</a><span v-else>{{ shortWiki(row.last) }}</span>
+            · <a v-if="entryUrl(row.name, row.last)" :href="entryUrl(row.name, row.last)" target="_blank" rel="noopener" v-tooltip="'Open this log entry (time in UTC)'">{{ shortTs(row.last.ts) }}</a><span v-else v-tooltip="'UTC'">{{ shortTs(row.last.ts) }}</span>
+          </div>
+        </template>
+        <span v-else class="muted">none</span>
+      </template>
       <template #item-activity="{ row }"><gs-tag :status="activity(row).chip">{{ activity(row).label }}</gs-tag></template>
       <template #empty-state>No users match.</template>
     </cdx-table>

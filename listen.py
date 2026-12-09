@@ -18,7 +18,7 @@ import time
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from stats import db, live, pool, sync
+from stats import db, live, pool, settings, sync
 
 save_every = 5            # seconds between batches
 recount_every = 3600      # rolling "last n days" numbers
@@ -64,8 +64,8 @@ class Saver:
             # more likely a bad answer than ten people leaving at once, the update job checks again
             log.warning("%s members missing from centralauth, leaving it to the update job", len(gone))
             return
-        n = sync.drop_users(gone)
-        log.info("dropped %s (%s rows)", ", ".join(gone), n)
+        sync.drop_users(gone)
+        log.info("dropped %s, rows kept for %s h", ", ".join(gone), settings.removal_grace_hours)
 
     def cursor_value(self, mark):
         return json.dumps({"id": mark, "at": int(time.time())})
@@ -175,6 +175,7 @@ def main():
     for tries in range(10):
         try:
             sync.widen_meta()
+            sync.ensure_left_at()
             break
         except Exception:
             log.exception("toolsdb not reachable yet")

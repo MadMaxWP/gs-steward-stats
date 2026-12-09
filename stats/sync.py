@@ -44,6 +44,11 @@ def widen_meta():
         db.run("ALTER TABLE gs_meta MODIFY v VARCHAR(1000) NOT NULL")
 
 
+def ensure_left_at():
+    # when someone lost their rights, for the grace period. for setups made before it
+    db.run("ALTER TABLE gs_users ADD COLUMN IF NOT EXISTS left_at DATETIME NULL")
+
+
 def lock_name():
     return f"{settings.db_name}_summary"[:64]
 
@@ -352,19 +357,18 @@ def _recount(c, win):
 # ------------------------------------------------------------------ people who left
 
 def drop_users(names):
-    # someone lost steward/gs: stop counting them straight away. if they come back
-    # the update job sees them as new and reads their whole history again
+    # someone lost steward/gs: stop counting them straight away. their rows are
+    # kept for settings.removal_grace_hours in case it was temporary, the update
+    # job's prune deletes them after that. if they come back inside it nothing
+    # is lost, after it the update job sees them as new and reads everything again
     if not names:
         return 0
+    ensure_left_at()
     ph = ",".join(["%s"] * len(names))
     # the pages leave them out as soon as this is done
-    db.run(f"UPDATE gs_users SET is_current = 0 WHERE name IN ({ph})", names)
-    gone = 0
-    while True:
-        # in chunks, someone with a long history can have a lot of rows
-        n = db.run(f"DELETE FROM gs_actions WHERE actor IN ({ph}) LIMIT 5000", names)
-        gone += n
-        if n < 5000:
-            break
+    db.run(
+        f"UPDATE gs_users SET is_current = 0, left_at = COALESCE(left_at, UTC_TIMESTAMP()) WHERE name IN ({ph})",
+        names,
+    )
     rebuild()
-    return gone
+    return len(names)

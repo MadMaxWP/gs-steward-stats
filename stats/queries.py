@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 
 import pymysql
 
-from stats import cache, db, rights, toolsdb
+from stats import cache, db, rights, settings, toolsdb
 from stats.cache import cached
 from stats.wikimedia import fetch_config
 
@@ -20,6 +20,22 @@ from_sql = (
     "JOIN gs_users u ON u.name = a.actor AND u.is_current = 1 "
     "LEFT JOIN gs_wikis w ON w.dbname = a.wiki"
 )
+
+# someone who lost their rights isn't counted anywhere, but inside the grace period
+# (settings.removal_grace_hours) their own page still works and says when the data
+# goes. these are only used where one user is asked for by name
+shown_user = f"(u.is_current = 1 OR u.left_at >= UTC_TIMESTAMP() - INTERVAL {int(settings.removal_grace_hours)} HOUR)"
+from_user_sql = (
+    "FROM gs_actions a "
+    f"JOIN gs_users u ON u.name = a.actor AND {shown_user} "
+    "LEFT JOIN gs_wikis w ON w.dbname = a.wiki"
+)
+
+
+def source(f):
+    return from_user_sql if f.get("user") else from_sql
+
+
 locked = "COALESCE(w.is_locked, 0)"
 
 categories = {
@@ -128,7 +144,7 @@ action_cols = (
 def count_actions(f):
     cond, par = build_where(f)
     where = (" WHERE " + " AND ".join(cond)) if cond else ""
-    return int(db.one(f"SELECT COUNT(*) AS n {from_sql}{where}", par or None)["n"] or 0)
+    return int(db.one(f"SELECT COUNT(*) AS n {source(f)}{where}", par or None)["n"] or 0)
 
 
 def find_actions(f, offset=0, limit=50, after=None, tail=False):
@@ -149,7 +165,7 @@ def find_actions(f, offset=0, limit=50, after=None, tail=False):
     where = (" WHERE " + " AND ".join(cond)) if cond else ""
     order = "ASC" if asc else "DESC"
     found = db.rows(
-        f"{action_cols}{from_sql}{where} ORDER BY a.log_timestamp {order}, a.id {order} LIMIT %s OFFSET %s",
+        f"{action_cols}{source(f)}{where} ORDER BY a.log_timestamp {order}, a.id {order} LIMIT %s OFFSET %s",
         par + [limit, offset],
     )
     for r in found:
@@ -165,7 +181,7 @@ def stream_actions(f, cursor):
     cond, par = build_where(f)
     where = (" WHERE " + " AND ".join(cond)) if cond else ""
     order = "ASC" if f.get("sort") == "asc" else "DESC"
-    cursor.execute(f"{action_cols}{from_sql}{where} ORDER BY a.log_timestamp {order}, a.id {order}", par or None)
+    cursor.execute(f"{action_cols}{source(f)}{where} ORDER BY a.log_timestamp {order}, a.id {order}", par or None)
     cols = [c[0] for c in cursor.description]
     for raw in cursor:
         yield {k: toolsdb.clean(v) for k, v in zip(cols, raw)}
@@ -192,6 +208,19 @@ def stored(key):
 
 def overview():
     return stored("overview") or overview_live()
+
+
+def recently_removed():
+    # people who lost their rights inside the grace period. not counted anywhere,
+    # only listed so their pages can be found before the data goes
+    h = int(settings.removal_grace_hours)
+    try:
+        return db.rows(
+            f"SELECT name, role, left_at, DATE_ADD(left_at, INTERVAL {h} HOUR) AS delete_after FROM gs_users "
+            f"WHERE is_current = 0 AND left_at >= UTC_TIMESTAMP() - INTERVAL {h} HOUR ORDER BY left_at DESC, name"
+        )
+    except pymysql.err.OperationalError:
+        return []  # no left_at column yet, the listener or the update job adds it
 
 
 def projects():
@@ -282,10 +311,15 @@ def period(start, end):
 
 
 def user_detail(name):
-    prof = db.one("SELECT name, first_granted, role FROM gs_users WHERE name = %s AND is_current = 1", [name])
+    prof = db.one(
+        "SELECT name, first_granted, role, is_current, left_at, "
+        f"DATE_ADD(left_at, INTERVAL {int(settings.removal_grace_hours)} HOUR) AS delete_after "
+        f"FROM gs_users u WHERE name = %s AND {shown_user}",
+        [name],
+    )
     if not prof:
         return None
-    base = f"(SELECT a.wiki, a.log_type, a.log_action, a.log_timestamp AS ts, {locked} AS lk {from_sql} WHERE a.actor = %s) x"
+    base = f"(SELECT a.wiki, a.log_type, a.log_action, a.log_timestamp AS ts, {locked} AS lk {from_user_sql} WHERE a.actor = %s) x"
     summary = db.one(
         "SELECT SUM(lk = 0) AS total, SUM(lk = 1) AS locked, "
         "MAX(ts) AS last_ts, MIN(CASE WHEN lk = 0 THEN ts END) AS first_ts, "
@@ -316,6 +350,12 @@ def user_detail(name):
         "by_wiki": by_wiki,
         "monthly": monthly,
         "heat": heat,
+        # set while the user is in the grace period after losing their rights
+        "removal": None if prof["is_current"] else {
+            "left_at": prof["left_at"],
+            "delete_after": prof["delete_after"],
+            "grace_hours": settings.removal_grace_hours,
+        },
     }
 
 
@@ -464,11 +504,12 @@ def first_year():
 def year_review(year, name=None):
     # one calendar year, for the whole team or one person. closed/locked wikis are
     # counted on the side, like everywhere else
-    if name and not db.one("SELECT name FROM gs_users WHERE name = %s AND is_current = 1", [name]):
+    if name and not db.one(f"SELECT name FROM gs_users u WHERE name = %s AND {shown_user}", [name]):
         return None
     where = "WHERE a.log_timestamp >= %s AND a.log_timestamp < %s" + (" AND a.actor = %s" if name else "")
     args = [f"{year}-01-01", f"{year + 1}-01-01"] + ([name] if name else [])
-    base = f"(SELECT a.actor, u.role, a.wiki, a.log_type, a.log_action, a.log_timestamp AS ts, {locked} AS lk {from_sql} {where}) x"
+    src = from_user_sql if name else from_sql
+    base = f"(SELECT a.actor, u.role, a.wiki, a.log_type, a.log_action, a.log_timestamp AS ts, {locked} AS lk {src} {where}) x"
     totals = db.one(
         "SELECT SUM(lk = 0) AS total, SUM(lk = 1) AS locked, "
         "COUNT(DISTINCT CASE WHEN lk = 0 THEN DATE(ts) END) AS days, "

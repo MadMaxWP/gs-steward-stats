@@ -24,6 +24,11 @@ listener_url = os.environ.get("GS_LISTENER_URL", "http://listener:8000")
 config_page = "User:DreamRimmer_bot/GlobalSysopStats/user-config.json"
 wikiset_name = "Opted-out of global sysop wikis"
 
+# when someone loses steward/gs rights their actions stop counting straight away,
+# but the rows stay this long before they're deleted, in case the change was
+# temporary. their user page says when the data goes
+removal_grace_hours = int(os.environ.get("GS_REMOVAL_GRACE_HOURS", "48"))
+
 app_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 cdn = os.environ.get("GS_CDN", "https://tools-static.wmflabs.org/cdnjs/ajax/libs")

@@ -210,7 +210,8 @@ export const UserPage = {
         <h1>{{ d.name }} <pin-button :name="d.name"/></h1>
         <div class="links">
           <role-tag :role="d.role"/>
-          <span class="muted">{{ roleName(d.role) }} since {{ fmtDate(d.role_since) || 'unknown' }}<template v-if="d.first_granted && fmtDate(d.first_granted) !== fmtDate(d.role_since)"> (first global rights {{ fmtDate(d.first_granted) }})</template></span>
+          <span v-if="d.removal" class="muted">Was {{ roleName(d.role).toLowerCase() }} from {{ fmtDate(d.role_since) || 'unknown' }} to {{ fmtDate(d.removal.left_at) }}</span>
+          <span v-else class="muted">{{ roleName(d.role) }} since {{ fmtDate(d.role_since) || 'unknown' }}<template v-if="d.first_granted && fmtDate(d.first_granted) !== fmtDate(d.role_since)"> (first global rights {{ fmtDate(d.first_granted) }})</template></span>
           <a v-for="l in links" :key="l[0]" :href="l[1]" :target="l[1].startsWith('#') ? null : '_blank'" rel="noopener">{{ l[0] }}</a>
         </div>
       </div>
@@ -219,6 +220,11 @@ export const UserPage = {
       <h2>Your activity</h2>
       <p><gs-tag :status="myBox.a.chip">{{ myBox.a.label }}</gs-tag> {{ myBox.text }}</p>
     </section>
+    <cdx-message v-if="d.removal" type="warning" :allow-user-dismiss="false" class="mb">
+      {{ d.name }} is no longer a steward or global sysop (rights removed {{ fmtTs(d.removal.left_at) }} UTC), so these actions are not counted in any totals.
+      The data is kept for {{ d.removal.grace_hours }} hours in case the change is temporary, and will be deleted from the database after {{ fmtTs(d.removal.delete_after) }} UTC.
+      If the rights come back before then, nothing is lost.
+    </cdx-message>
     <div class="stats">
       <stat-card label="Total actions" :value="num(d.summary.total)" :icon="icons.check" tone="ok" :hint="'on ' + plural(wikiCount, 'project')"/>
       <stat-card label="Last 30 days" :value="num(d.summary.c30)" :icon="icons.calendar" tone="info" :hint="num(d.summary.c90) + ' in 90 days, ' + num(d.summary.c365) + ' in a year'"/>

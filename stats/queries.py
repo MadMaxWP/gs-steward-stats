@@ -538,5 +538,5 @@ def meta():
         "SELECT dbname, domain, is_locked FROM gs_wikis "
         "WHERE is_gs = 1 OR dbname IN (SELECT DISTINCT wiki FROM gs_actions) ORDER BY domain"
     )
-    updated = {r["k"]: r["v"] for r in db.rows("SELECT k, v FROM gs_meta WHERE k NOT LIKE 'bf:%' AND k <> 'live_cursor'")}
+    updated = {r["k"]: r["v"] for r in db.rows("SELECT k, v FROM gs_meta WHERE k NOT LIKE 'bf:%' AND k NOT LIKE 'todo:%' AND k <> 'live_cursor'")}
     return {"users": members, "wikis": wikis, "updated": updated}

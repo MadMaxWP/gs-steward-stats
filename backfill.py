@@ -22,6 +22,7 @@ on toolforge it runs from the built image, e.g. a one off job:
       --command "backfill summary" --wait gs-summary
 """
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -204,12 +205,71 @@ def allowed(rules, actor, wiki, when):
     return not rights.in_periods(r["local"].get(wiki, []), when)
 
 
+# ------------------------------------------------------------------ catching up
+
+# people and wikis whose whole history still has to be read, kept in gs_meta until
+# that worked. a normal update only reads the last few days, so without this a run
+# that stops halfway would leave a hole for good
+max_tries = 8         # some closed wikis aren't on the replicas, stop asking after a day
+too_many = 50         # this many wikis failing at once is an outage, not a missing wiki
+
+
+def user_todo(name):
+    # names can be longer than the key column
+    return "todo:u:" + hashlib.md5(name.encode("utf-8")).hexdigest()
+
+
+def forget(keys):
+    if keys:
+        with cursor() as cur:
+            cur.execute("DELETE FROM gs_meta WHERE k IN (" + ",".join(["%s"] * len(keys)) + ")", list(keys))
+
+
+def catch_up(workers):
+    with cursor() as cur:
+        cur.execute("SELECT k, v FROM gs_meta WHERE k LIKE 'todo:%'")
+        todo = dict(cur.fetchall())
+    users = {v for k, v in todo.items() if k.startswith("todo:u:")}
+    wikis = {k[7:]: int(v) for k, v in todo.items() if k.startswith("todo:w:")}
+    if users:
+        print("Full backfill for new users:", ", ".join(sorted(users)))
+        skipped = backfill(only_users=users, workers=workers)
+        if len(skipped) < too_many:
+            # the wikis that failed are read again next time, for everyone
+            for w in set(skipped) - set(wikis):
+                set_meta("todo:w:" + w, 0)
+            forget([user_todo(n) for n in users])
+    if wikis:
+        print("Full backfill for wikis:", ", ".join(sorted(wikis)))
+        skipped = set(backfill(only_wikis=set(wikis), workers=workers))
+        if len(skipped) < too_many:
+            again = {w for w in skipped if wikis[w] + 1 < max_tries}
+            for w in again:
+                set_meta("todo:w:" + w, wikis[w] + 1)
+            forget(["todo:w:" + w for w in wikis if w not in again])
+
+
+def days_missed(least):
+    # normally `least`, more if the update job hasn't finished for a while
+    last = parse_ts(sync.get_meta("last_update"))
+    if not last:
+        return least
+    return max(least, min(90, (now_naive() - last).days + 2))
+
+
 # ------------------------------------------------------------------ sync
 
 def sync_wikis():
     private = wikimedia.fetch_private()
     gs = wikimedia.fetch_gs_wikis() - private
     closed = wikimedia.fetch_closed() - private
+    with cursor() as cur:
+        cur.execute("SELECT dbname, is_gs, is_locked FROM gs_wikis WHERE is_gs = 1 OR is_locked = 1")
+        before = {r[0]: r[1] for r in cur.fetchall()}
+    # prune deletes the rows of wikis that aren't in these lists, so never trust an empty
+    # or half empty answer (the wiki set was renamed, the page was cut off and so on)
+    if not gs or not closed or len(gs) < sum(before.values()) / 2:
+        raise RuntimeError(f"only got {len(gs)} gs wikis and {len(closed)} closed ones, gs_wikis left as it is")
     meta = toolforge.connect("meta")
     try:
         with meta.cursor() as cur:
@@ -232,7 +292,11 @@ def sync_wikis():
         data.append((dbname, "", 1, 1 if dbname in closed else 0, now))
     for dbname in closed - seen - gs:
         data.append((dbname, "", 0, 1, now))
+    # wikis that start to count now: their older actions were never read
+    added = (gs | closed) - set(before) if before else set()
     with cursor() as cur:
+        if added:
+            cur.executemany("INSERT IGNORE INTO gs_meta (k, v) VALUES (%s, '0')", [("todo:w:" + w,) for w in sorted(added)])
         # drop private wikis we might have saved before, prune then clears their rows
         cur.execute("DELETE FROM gs_wikis WHERE dbname IN (" + ", ".join(["%s"] * len(private)) + ")", sorted(private))
         cur.executemany(
@@ -260,6 +324,15 @@ def sync_users():
     with cursor() as cur:
         cur.execute("SELECT name, is_current, left_at FROM gs_users")
         before = {r[0]: (int(r[1]), r[2]) for r in cur.fetchall()}
+    new, back = [], {}
+    for name in current:
+        was_current, left_at = before.get(name, (0, None))
+        if was_current:
+            continue
+        if left_at and left_at >= now - grace:
+            back[name] = left_at
+        else:
+            new.append(name)
 
     def save(c):
         # one transaction, so the pages never see everyone as not current
@@ -275,17 +348,10 @@ def sync_users():
                     "role = VALUES(role), left_at = NULL, updated_at = VALUES(updated_at)",
                     (name, min(firsts) if firsts else None, members[name], now),
                 )
+        for name in new:
+            sync.set_meta(c, user_todo(name), name)
     db.write(save)
     set_meta("last_user_sync")
-    new, back = [], {}
-    for name in current:
-        was_current, left_at = before.get(name, (0, None))
-        if was_current:
-            continue
-        if left_at and left_at >= now - grace:
-            back[name] = left_at
-        else:
-            new.append(name)
     gone = sorted(n for n, (c, _) in before.items() if c and n not in members)
     if gone:
         print(f"Lost rights: {', '.join(gone)}. Not counted from now, rows kept for {settings.removal_grace_hours} h")
@@ -421,6 +487,7 @@ def save_rows(found):
 
 
 def backfill(only_users=None, only_wikis=None, since=None, workers=4, resume=False, after=None, locked_only=False):
+    # returns the wikis that could not be read
     ensure_deleted_column()
     with cursor() as cur:
         cur.execute("SELECT name FROM gs_users WHERE is_current = 1")
@@ -445,7 +512,7 @@ def backfill(only_users=None, only_wikis=None, since=None, workers=4, resume=Fal
         wikis = [(d, dom) for d, dom in wikis if d > after]
     if not rules or not wikis:
         print("Nothing to do")
-        return 0
+        return []
 
     if not since:
         # from the earliest grant we know of, or everything if someone has no history
@@ -454,6 +521,7 @@ def backfill(only_users=None, only_wikis=None, since=None, workers=4, resume=Fal
 
     load_ns()
     total = done = 0
+    skipped = []
     threads = workers
     workers = ThreadPoolExecutor(max_workers=threads)
     try:
@@ -465,6 +533,7 @@ def backfill(only_users=None, only_wikis=None, since=None, workers=4, resume=Fal
                 found, secs = job.result()
             except Exception as e:
                 print(f"[{done}/{len(wikis)}] {dbname} skipped: {str(e)[:90]}", file=sys.stderr)
+                skipped.append(dbname)
                 continue
             t1 = time.time()
             save_rows(found)
@@ -481,7 +550,7 @@ def backfill(only_users=None, only_wikis=None, since=None, workers=4, resume=Fal
     save_ns()
     set_meta("last_backfill")
     print(f"Fetched {total} rows")
-    return total
+    return skipped
 
 
 # ------------------------------------------------------------------ hidden log entries
@@ -769,17 +838,17 @@ def main():
         )
     if args.cmd == "all":
         backfill()
+        with cursor() as cur:
+            cur.execute("DELETE FROM gs_meta WHERE k LIKE 'todo:%'")  # that was everything
     if args.cmd == "update":
-        new, back = sync_users()
+        _, back = sync_users()
         sync_wikis()
-        if new:
-            print("New users, full backfill for:", ", ".join(new))
-            backfill(only_users=set(new), workers=args.workers)
+        catch_up(args.workers)
         if back:
             # their old rows are still there, read from a day before they left
             since = (min(back.values()) - timedelta(days=1)).strftime("%Y%m%d%H%M%S")
             backfill(only_users=set(back), since=since, workers=args.workers)
-        backfill(since=days_ago(args.days), workers=args.workers)
+        backfill(since=days_ago(days_missed(args.days)), workers=args.workers)
         prune()
         hidden_check()
         try:

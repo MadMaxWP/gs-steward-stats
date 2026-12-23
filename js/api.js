@@ -1,10 +1,10 @@
 // fetch wrapper with a small per tab cache. answers are kept 4 minutes in
 // sessionStorage, so a reload is instant. refresh=1 skips the cache.
-// the live feed and login info are never cached
+// the live feed, status and login info are never cached
 
 const ttl = 4 * 60 * 1000;
 const prefix = 'gs-c:';
-const noCache = ['live', 'meta', 'me', 'people'];
+const noCache = ['live', 'meta', 'me', 'people', 'status'];
 const mem = new Map();
 
 const keyFor = (path, q) => prefix + path + '?' + [...q.entries()].filter(([k]) => k !== 'refresh').sort().map(([k, v]) => k + '=' + v).join('&');

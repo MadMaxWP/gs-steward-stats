@@ -14,6 +14,7 @@ export const ic = (...names) => {
 };
 
 export const icons = {
+  menu: ic('cdxIconMenu', 'cdxIconListBullet'), filter: ic('cdxIconFunnel', 'cdxIconFilter', 'cdxIconSettings'),
   search: ic('cdxIconSearch'), ext: ic('cdxIconLinkExternal'), info: ic('cdxIconInfoFilled'), download: ic('cdxIconDownload'),
   prev: ic('cdxIconPrevious', 'cdxIconArrowPrevious'), next: ic('cdxIconNext', 'cdxIconArrowNext'),
   first: ic('cdxIconDoubleChevronStart', 'cdxIconArrowPrevious'), last: ic('cdxIconDoubleChevronEnd', 'cdxIconArrowNext'),

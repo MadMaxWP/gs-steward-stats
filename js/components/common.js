@@ -87,6 +87,15 @@ export const PinButton = {
   template: `<cdx-button weight="quiet" size="small" :aria-label="label" :aria-pressed="on ? 'true' : 'false'" v-tooltip="on ? 'Unpin' : 'Pin to the top of your lists'" @click="toggle"><cdx-icon :icon="on ? icons.unstar : icons.star"/></cdx-button>`
 };
 
+// opens and closes the filters on phones, css hides it everywhere else
+export const FilterToggle = {
+  props: { modelValue: Boolean, count: { type: Number, default: 0 } },
+  emits: ['update:modelValue'],
+  components: { CdxButton, CdxIcon },
+  setup() { return { icons }; },
+  template: `<cdx-button class="ftoggle" :aria-expanded="modelValue ? 'true' : 'false'" @click="$emit('update:modelValue', !modelValue)"><cdx-icon :icon="icons.filter"/> {{ modelValue ? 'Hide filters' : 'More filters' }}{{ count ? ' (' + count + ')' : '' }}</cdx-button>`
+};
+
 // date range picker. value is { period, from, to }, from/to only matter for custom
 export const periodItems = [
   { value: 'all', label: 'All time' }, { value: '7d', label: 'Last 7 days' }, { value: '30d', label: 'Last 30 days' },

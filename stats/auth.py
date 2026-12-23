@@ -71,10 +71,7 @@ def require_login():
         # any api call counts as being here, for the people page. not the live
         # feed checks though, those run in the background on every open tab
         if request.path.startswith("/api/") and request.endpoint != "api.live_feed":
-            try:
-                people.seen(current_user())
-            except Exception:
-                current_app.logger.exception("could not update the people table")
+            people.seen(current_user())
         return None
     if request.path.startswith("/api/"):
         return jsonify({"error": "Login required."}), 401

@@ -30,7 +30,16 @@ export const ago = iso => {
   return Math.floor(d / 365) + ' y ago';
 };
 
-export const monthsAgo = n => { const t = new Date(); t.setUTCMonth(t.getUTCMonth() - n); return t; };
+// n months later, or earlier if n is negative. 31 august + 6 months is the last day of
+// february, setUTCMonth alone would spill over into march
+export const addMonths = (date, n) => {
+  const t = new Date(date), day = t.getUTCDate();
+  t.setUTCDate(1);
+  t.setUTCMonth(t.getUTCMonth() + n);
+  t.setUTCDate(Math.min(day, new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + 1, 0)).getUTCDate()));
+  return t;
+};
+export const monthsAgo = n => addMonths(new Date(), -n);
 export const today = () => new Date().toISOString().slice(0, 10);
 export const daysAgo = n => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
 

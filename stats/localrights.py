@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 import pymysql
 
 from stats import db
-from stats.localadmins import looks_staff
+from stats.localadmins import filter_names, looks_staff, service_names
 from stats.wikimedia import dec, replica
 
 # who holds the privileged local groups on each gs wiki, for the "local rights"
@@ -19,15 +19,6 @@ log = logging.getLogger("gs.localrights")
 
 # only what the view shows: admins, interface admins, bureaucrats and bots
 groups = ("sysop", "interface-admin", "bureaucrat", "bot")
-# mediawiki's own system accounts (core and extensions). they can hold groups
-# after a wiki is set up or imported, but nobody uses them, so they never count
-# as people. the abuse filter's account goes under its own column
-service_names = {
-    "MediaWiki default", "Maintenance script", "MediaWiki message delivery", "Flow talk page manager",
-    "MediaWiki spam cleanup", "Babel AutoCreate", "Global rename script", "Move page script",
-    "Delete page script", "Template namespace initialisation script",
-}
-filter_names = {"Abuse filter", "Edit filter"}
 
 max_age = 12          # hours before a wiki is read again
 run_budget = 40 * 60  # seconds one update run may spend here, the rest waits for the next run

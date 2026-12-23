@@ -48,8 +48,10 @@ class Saver:
     def add(self, row):
         with self.lock:
             if len(self.queue) + len(self.pending) >= max_queue:
-                self.queue.popleft()
                 self.dropped += 1
+                if not self.queue:
+                    return  # all of them are in the batch being saved, leave that one alone
+                self.queue.popleft()
             self.queue.append(row)
 
     def check_members(self, members):

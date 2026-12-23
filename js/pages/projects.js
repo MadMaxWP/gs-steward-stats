@@ -3,7 +3,7 @@ import { api } from '../api.js';
 import { CdxIcon, CdxMessage, CdxSelect, CdxTable, CdxTextInput, CdxToggleButtonGroup, icons } from '../codex.js';
 import { ago, fillMonths, fmtDate, fmtDay, fmtTs, num, plural } from '../format.js';
 import { actionLabel, commentParts, metaUser, roleName, wikiLink } from '../logs.js';
-import { route, setQuery } from '../store.js';
+import { phone, route, setQuery } from '../store.js';
 import { sortRows } from './users.js';
 import { ActionExplorer } from '../components/actions.js';
 import { BarChart, RankBars } from '../components/charts.js';
@@ -18,7 +18,10 @@ export const ProjectsPage = {
     const view = ref(q0.view === 'rights' ? 'rights' : 'activity');
     const viewItems = [{ value: 'activity', label: 'Activity', icon: icons.contrib }, { value: 'rights', label: 'Local rights', icon: icons.group }];
     watch(view, v => setQuery({ view: v === 'rights' ? 'rights' : '' }));
-    const cols = [{ id: 'dbname', label: 'Project' }, { id: 'total', label: 'Actions', textAlign: 'number' }, { id: 'users', label: 'Users', textAlign: 'number' }, { id: 'last_ts', label: 'Last action' }];
+    const cols = computed(() => [
+      { id: 'dbname', label: 'Project' }, { id: 'total', label: 'Actions', textAlign: 'number' },
+      ...(phone.value ? [] : [{ id: 'users', label: 'Users', textAlign: 'number' }]), { id: 'last_ts', label: 'Last action' }
+    ]);
     const d = ref(null), err = ref(''), at = ref(''), busy = ref(false);
     const q = ref(q0.q || ''), show = ref(q0.show || 'all'), order = ref(q0.order || 'total');
     async function load(fresh) {
@@ -110,12 +113,16 @@ export const LocalAdmins = {
       });
       return sortRows(list, sort.value);
     });
-    const cols = [
+    // on phones the groups and status go under the name
+    const cols = computed(() => (phone.value ? [
+      { id: 'name', label: 'Admin', allowSort: true }, { id: 'last_seen', label: 'Last active', allowSort: true },
+      { id: 'admin30', label: 'Admin actions (30 d)', textAlign: 'number', allowSort: true }
+    ] : [
       { id: 'name', label: 'Admin', allowSort: true }, { id: 'groups', label: 'Also' },
       { id: 'last_seen', label: 'Last active', allowSort: true }, { id: 'last_admin', label: 'Last admin action', allowSort: true },
       { id: 'edits30', label: 'Edits (30 d)', textAlign: 'number', allowSort: true }, { id: 'admin30', label: 'Admin actions (30 d)', textAlign: 'number', allowSort: true },
       { id: 'status', label: 'Status' }
-    ];
+    ]));
     const share = computed(() => (d.value ? [
       { label: 'Local admins', value: d.value.summary.admin90 },
       { label: 'Stewards and global sysops', value: p.gs90 || 0 }
@@ -142,7 +149,7 @@ export const LocalAdmins = {
     });
     const userLink = n => 'https://' + p.domain + '/wiki/User:' + encodeURIComponent(n.replace(/ /g, '_'));
     const caLink = n => 'https://meta.wikimedia.org/wiki/Special:CentralAuth/' + encodeURIComponent(n);
-    return { d, err, busy, load, show, showItems, sort, rows, cols, share, status, extras, adminLine, userLink, caLink, ago, num, plural, icons };
+    return { phone, d, err, busy, load, show, showItems, sort, rows, cols, share, status, extras, adminLine, userLink, caLink, ago, num, plural, icons };
   },
   template: `
 <section class="panel">
@@ -166,7 +173,7 @@ export const LocalAdmins = {
     <div v-if="!d.admins.length" class="empty">This wiki has no local admins.</div>
     <div v-else-if="!rows.length" class="empty">No admins match.</div>
     <cdx-table v-else caption="Local admins" hide-caption :columns="cols" :data="rows" v-model:sort="sort">
-      <template #item-name="{ row }"><span class="nw"><a :href="userLink(row.name)" target="_blank" rel="noopener"><b>{{ row.name }}</b></a> <a class="ca" :href="caLink(row.name)" target="_blank" rel="noopener" title="CentralAuth">CA</a></span></template>
+      <template #item-name="{ row }"><span class="nw"><a :href="userLink(row.name)" target="_blank" rel="noopener"><b>{{ row.name }}</b></a> <a class="ca" :href="caLink(row.name)" target="_blank" rel="noopener" title="CentralAuth">CA</a></span><span v-if="phone" class="under"><gs-tag v-if="status(row).t" :status="status(row).s">{{ status(row).t }}</gs-tag> <role-tag v-if="row.role" :role="row.role"/> <gs-tag v-if="row.filter && !row.bot">abuse filter account</gs-tag> <gs-tag v-for="g in row.groups" :key="g">{{ g }}</gs-tag></span></template>
       <template #item-groups="{ row }"><span class="tags"><role-tag v-if="row.role" :role="row.role"/><gs-tag v-if="row.filter && !row.bot">abuse filter account</gs-tag><gs-tag v-for="g in row.groups" :key="g">{{ g }}</gs-tag></span></template>
       <template #item-last_seen="{ row }"><span class="nw" :title="row.last_edit ? 'Last edit ' + ago(row.last_edit) : ''">{{ row.last_seen ? ago(row.last_seen) : 'never' }}</span></template>
       <template #item-last_admin="{ item }"><span class="nw">{{ item ? ago(item) : 'none' }}</span></template>
@@ -191,7 +198,9 @@ export const GsAccess = {
       finally { busy.value = false; }
     }
     onMounted(() => load(false));
-    const cols = [{ id: 'ts', label: 'Date' }, { id: 'change', label: 'Change' }, { id: 'actor', label: 'By' }, { id: 'comment', label: 'Reason', minWidth: '240px' }, { id: 'log', label: 'Log' }];
+    const cols = computed(() => (phone.value ? [{ id: 'ts', label: 'Date' }, { id: 'comment', label: 'By and reason' }, { id: 'log', label: 'Log' }] : [
+      { id: 'ts', label: 'Date' }, { id: 'change', label: 'Change' }, { id: 'actor', label: 'By' }, { id: 'comment', label: 'Reason', minWidth: '240px' }, { id: 'log', label: 'Log' }
+    ]));
     const rows = computed(() => (d.value ? [...d.value.events].reverse() : []));
     const line = computed(() => {
       if (!d.value) return '';
@@ -203,7 +212,7 @@ export const GsAccess = {
     const old = computed(() => d.value && d.value.events.some(e => e.ts < '2022'));
     const comment = c => commentParts(c, 'meta.wikimedia.org');
     const logUrl = id => 'https://meta.wikimedia.org/wiki/Special:Redirect/logid/' + id;
-    return { d, err, busy, load, cols, rows, line, old, comment, logUrl, metaUser, fmtDate, icons };
+    return { phone, d, err, busy, load, cols, rows, line, old, comment, logUrl, metaUser, fmtDate, icons };
   },
   template: `
 <section class="panel">
@@ -214,10 +223,10 @@ export const GsAccess = {
     <cache-bar :at="d.cached_at" :busy="busy" @refresh="load(true)"/>
     <p>{{ line }}</p>
     <cdx-table v-if="rows.length" caption="Opt-in and opt-out history" hide-caption :columns="cols" :data="rows">
-      <template #item-ts="{ item }"><span class="nw">{{ fmtDate(item) }}</span></template>
+      <template #item-ts="{ row }"><span class="nw">{{ fmtDate(row.ts) }}</span><span v-if="phone" class="under"><gs-tag :status="row.change === 'in' ? 'success' : 'warning'">{{ row.change === 'in' ? 'Opted in' : 'Opted out' }}</gs-tag></span></template>
       <template #item-change="{ row }"><gs-tag :status="row.change === 'in' ? 'success' : 'warning'">{{ row.change === 'in' ? 'Opted in' : 'Opted out' }}</gs-tag></template>
       <template #item-actor="{ item }"><a class="nw" :href="metaUser(item)" target="_blank" rel="noopener">{{ item }}</a></template>
-      <template #item-comment="{ row }"><span class="sent"><template v-for="(s, i) in comment(row.comment)" :key="i"><a v-if="s.href" :href="s.href" :class="s.cls" target="_blank" rel="noopener">{{ s.v }}</a><span v-else :class="s.cls">{{ s.v }}</span></template></span></template>
+      <template #item-comment="{ row }"><a v-if="phone" :href="metaUser(row.actor)" target="_blank" rel="noopener">{{ row.actor }}</a><span class="sent" :class="{ under: phone }"><template v-for="(s, i) in comment(row.comment)" :key="i"><a v-if="s.href" :href="s.href" :class="s.cls" target="_blank" rel="noopener">{{ s.v }}</a><span v-else :class="s.cls">{{ s.v }}</span></template></span></template>
       <template #item-log="{ row }"><a :href="logUrl(row.log_id)" target="_blank" rel="noopener" aria-label="View log" v-tooltip="'View log'"><cdx-icon :icon="icons.ext" size="small"/></a></template>
     </cdx-table>
     <p v-if="old" class="muted small gsnote">Wiki set logs from before 2022 are in an older format, so there's a small chance one of those entries is read wrong.</p>

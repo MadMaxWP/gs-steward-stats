@@ -110,7 +110,7 @@ export const AboutPage = {
 
     <div class="aboutbtns">
       <a class="cdx-button cdx-button--fake-button cdx-button--fake-button--enabled cdx-button--action-progressive cdx-button--weight-normal cdx-button--size-medium" href="https://meta.wikimedia.org/wiki/User:DreamRimmer_bot/GlobalSysopStats/user-config.json" target="_blank" rel="noopener"><cdx-icon :icon="icons.ext"/> Source config (JSON)</a>
-      <a class="cdx-button cdx-button--fake-button cdx-button--fake-button--enabled cdx-button--action-default cdx-button--weight-normal cdx-button--size-medium" href="https://meta.wikimedia.org/wiki/User_talk:Max" target="_blank" rel="noopener"><cdx-icon :icon="icons.ext"/> Report an issue</a>
+      <a class="cdx-button cdx-button--fake-button cdx-button--fake-button--enabled cdx-button--action-default cdx-button--weight-normal cdx-button--size-medium" href="https://phabricator.wikimedia.org/tag/tool-gs-steward-stats/" target="_blank" rel="noopener"><cdx-icon :icon="icons.ext"/> Report an issue</a>
     </div>
   </section>
 </div>`

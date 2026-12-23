@@ -1,3 +1,4 @@
+import logging
 import threading
 import time
 
@@ -10,6 +11,8 @@ from stats import db
 # were last here, overwritten each time. no login history, no counts, no ids.
 # anyone gone for 15 days shows as "offline" with no time at all, and after
 # 20 days the row is deleted. otherwise only a rough "x ago" is sent out
+
+log = logging.getLogger("gs.people")
 
 online_window = 5 * 60
 offline_days = 15
@@ -48,12 +51,20 @@ def seen(name):
         if now - _written.get(name, 0) < write_gap:
             return
         _written[name] = now
-    ensure_table()
-    db.run(
-        "INSERT INTO people (name, last_seen) VALUES (%s, DATE_FORMAT(UTC_TIMESTAMP(), '%%Y-%%m-%%d %%H:%%i:00')) "
-        "ON DUPLICATE KEY UPDATE last_seen = VALUES(last_seen)",
-        [name],
-    )
+    # on its own thread, so pages don't wait when the primary is slow or down
+    threading.Thread(target=save_seen, args=(name,), name="people-seen", daemon=True).start()
+
+
+def save_seen(name):
+    try:
+        ensure_table()
+        db.run(
+            "INSERT INTO people (name, last_seen) VALUES (%s, DATE_FORMAT(UTC_TIMESTAMP(), '%%Y-%%m-%%d %%H:%%i:00')) "
+            "ON DUPLICATE KEY UPDATE last_seen = VALUES(last_seen)",
+            [name],
+        )
+    except Exception:
+        log.exception("could not update the people table")
 
 
 def purge(force=False):

@@ -238,14 +238,16 @@ class Listener:
             headers["Last-Event-ID"] = self.last_id
         with requests.get(stream_url, headers=headers, stream=True, timeout=(15, 60)) as r:
             r.raise_for_status()
-            r.encoding = "utf-8"
             self.response = r
             self.status["connected"] = True
             self.last_seen = time.time()
             pending = None
-            for line in r.iter_lines(decode_unicode=True):
+            # split as bytes. on text python also breaks lines at odd characters like
+            # u+2028, and an event with one of those in its comment would be lost
+            for line in r.iter_lines():
                 if self.stop.is_set():
                     return
+                line = line.decode("utf-8", "replace")
                 if not line:
                     # end of one event. only now move the resume point, so a cut
                     # connection never skips an event we didn't handle yet
@@ -262,7 +264,7 @@ class Listener:
                     try:
                         self.handle(json.loads(line[5:]))
                     except Exception:
-                        continue
+                        log.exception("could not handle an event")
 
     def handle(self, change):
         kind = change.get("type")

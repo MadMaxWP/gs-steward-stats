@@ -35,8 +35,7 @@ createApp({
   </main>
   <footer class="footer">
     <p>Brought to you by <a href="https://meta.wikimedia.org/wiki/User:Max">Max</a></p>
-    <p>Powered by <a href="https://wikitech.wikimedia.org/wiki/Portal:Toolforge">Toolforge</a> &middot; <a href="https://meta.wikimedia.org/wiki/User_talk:Max">Report an issue</a></p>
-    <p><a :href="cfg.source">Source</a><template v-if="cfg.commit"> (<a class="mono" :href="cfg.source + '/commit/' + cfg.commit">{{ cfg.commit.slice(0, 7) }}</a>)</template></p>
+    <p><a :href="cfg.source">Source</a><template v-if="cfg.commit"> (<a class="mono" :href="cfg.source + '/commit/' + cfg.commit">{{ cfg.commit.slice(0, 7) }}</a>)</template> &middot; <a href="https://phabricator.wikimedia.org/tag/tool-gs-steward-stats/">Report an issue</a></p>
   </footer>
 </div>`
 }).mount('#app');

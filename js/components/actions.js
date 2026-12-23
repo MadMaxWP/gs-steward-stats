@@ -5,7 +5,7 @@ import { CdxButton, CdxCard, CdxField, CdxIcon, CdxLookup, CdxMessage, CdxSelect
 import { fmtDay, fmtTime, fmtTs, lsGet, lsSet, num } from '../format.js';
 import { actionCats, actionLabel, commentParts, hiddenAction, hiddenReason, paramText, permalink, removedAction, removedReason, roleName, sentence, targetLink, toneOf } from '../logs.js';
 import { setQuery, store } from '../store.js';
-import { Pager } from './common.js';
+import { FilterToggle, Pager } from './common.js';
 
 export const LogSentence = {
   props: { a: Object, withUser: { type: Boolean, default: true } },
@@ -117,7 +117,7 @@ export const ActionExplorer = {
     initial: { type: Object, default: () => ({}) },
     sync: Boolean
   },
-  components: { ActionList, Pager, CdxSelect, CdxTextInput, CdxToggleButtonGroup, CdxButton, CdxIcon, CdxMessage, CdxField, CdxLookup },
+  components: { ActionList, FilterToggle, Pager, CdxSelect, CdxTextInput, CdxToggleButtonGroup, CdxButton, CdxIcon, CdxMessage, CdxField, CdxLookup },
   setup(p) {
     const base = () => ({ ...blank(), user: p.user, wiki: p.wiki, scope: p.wiki ? 'all' : 'open' });
     const f = reactive(base());
@@ -136,6 +136,8 @@ export const ActionExplorer = {
       user: f.user, role: f.role === 'all' ? '' : f.role, wiki: f.wiki, cat: f.cat === 'all' ? '' : f.cat,
       scope: f.scope, q: f.q, from: f.from, to: f.to, sort: f.sort
     });
+
+    const pages = computed(() => Math.max(1, Math.ceil(total.value / perPage())));
 
     async function getChunk(idx, fresh) {
       const my = gen, size = chunkSize(), start = idx * size;
@@ -165,6 +167,8 @@ export const ActionExplorer = {
       try {
         if (fresh) { chunks.clear(); counted = false; gen++; }
         if (!counted) await getChunk(0, fresh);  // the first chunk brings the total
+        if (my !== seq) return;
+        if (counted && page.value > pages.value) { page.value = pages.value; return; }  // an old link, the watcher loads it
         const idx = Math.floor((page.value - 1) / pagesPerChunk());
         let data = chunks.get(idx);
         if (!data) data = await getChunk(idx, false);
@@ -217,7 +221,6 @@ export const ActionExplorer = {
     const wikiItems = computed(() => suggest(wikis.value, wikiText.value, w => w.dbname, w => w.domain || ''));
     const lookupMenu = { visibleItemLimit: 8 };
 
-    const pages = computed(() => Math.max(1, Math.ceil(total.value / perPage())));
     const catItems = [{ value: 'all', label: 'All actions' }, ...actionCats];
     const roleItems = [{ value: 'all', label: 'Stewards and global sysops' }, { value: 'steward', label: 'Stewards' }, { value: 'global-sysop', label: 'Global sysops' }];
     const scopeItems = [{ value: 'open', label: 'Active GS projects' }, { value: 'locked', label: 'Closed/Locked projects' }, { value: 'all', label: 'All projects' }];
@@ -225,21 +228,24 @@ export const ActionExplorer = {
     const sortItems = [{ value: 'desc', label: 'Newest first' }, { value: 'asc', label: 'Oldest first' }];
     const csvUrl = computed(() => apiUrl('actions', { ...params(), format: 'csv' }));
     const reset = () => { Object.assign(f, base()); userText.value = f.user; wikiText.value = f.wiki; };
+    const more = ref(false);
+    const filtersOn = computed(() => { const b = base(); return Object.keys(b).filter(k => k !== 'q' && f[k] !== b[k]).length; });
     // only tell people about the export limit when they actually export too much
     const capNote = ref(false);
     const csvClicked = () => { capNote.value = total.value > exportCap; };
     watch(() => JSON.stringify(f), () => { capNote.value = false; });
 
     return {
-      f, mode, page, rows, total, loading, err, pages, csvUrl, exportCap, capNote, csvClicked, reset, refresh: () => load(true),
+      more, filtersOn, f, mode, page, rows, total, loading, err, pages, csvUrl, exportCap, capNote, csvClicked, reset, refresh: () => load(true),
       userText, wikiText, userPick, wikiPick, userItems, wikiItems, lookupMenu,
       catItems, roleItems, scopeItems, perItems, sortItems, modeItems, icons, num
     };
   },
   template: `
 <div>
-  <div class="filters">
+  <div class="filters" :class="{ more }">
     <cdx-field class="wide"><template #label>Search target or reason</template><cdx-text-input v-model="f.q" clearable :start-icon="icons.search" placeholder="Page title or reason text"/></cdx-field>
+    <filter-toggle v-model="more" :count="filtersOn"/>
     <cdx-field v-if="!user"><template #label>User</template><cdx-lookup v-model:selected="userPick" v-model:input-value="userText" :menu-items="userItems" :menu-config="lookupMenu" clearable placeholder="Any user"/></cdx-field>
     <cdx-field v-if="!user"><template #label>Role</template><cdx-select v-model:selected="f.role" :menu-items="roleItems"/></cdx-field>
     <cdx-field v-if="!wiki"><template #label>Project</template><cdx-lookup v-model:selected="wikiPick" v-model:input-value="wikiText" :menu-items="wikiItems" :menu-config="lookupMenu" clearable placeholder="e.g. frwiki"/></cdx-field>
@@ -253,7 +259,7 @@ export const ActionExplorer = {
   <div class="toolbar">
     <div class="grp"><cdx-toggle-button-group v-model="mode" :buttons="modeItems"/></div>
     <div class="grp">
-      <span class="muted">{{ loading ? 'Loading' : num(total) + ' actions' }}</span>
+      <span class="muted count">{{ loading ? 'Loading' : num(total) + ' actions' }}</span>
       <cdx-button :disabled="loading" @click="refresh"><cdx-icon :icon="icons.refresh"/> Refresh</cdx-button>
       <cdx-button @click="reset"><cdx-icon :icon="icons.reset"/> Reset</cdx-button>
       <a :href="csvUrl" class="cdx-button cdx-button--fake-button cdx-button--fake-button--enabled cdx-button--size-medium" download @click="csvClicked"><cdx-icon :icon="icons.download"/> CSV</a>

@@ -1,9 +1,9 @@
 import { computed, onMounted, ref, watch } from 'vue';
 import { api } from '../api.js';
 import { CdxCheckbox, CdxIcon, CdxMessage, CdxSelect, CdxTab, CdxTable, CdxTabs, CdxTextInput, icons } from '../codex.js';
-import { ago, fillMonths, fmtDate, fmtDay, fmtTs, monthsAgo, num, plural } from '../format.js';
+import { addMonths, ago, fillMonths, fmtDate, fmtDay, fmtTs, monthsAgo, num, plural } from '../format.js';
 import { actionLabel, activity, roleName } from '../logs.js';
-import { route, setQuery, store } from '../store.js';
+import { phone, route, setQuery, store } from '../store.js';
 import { ActionExplorer, ActionList } from '../components/actions.js';
 import { BarChart, Heatmap, RankBars } from '../components/charts.js';
 import { CacheBar, Pager, PinButton, StatCard } from '../components/common.js';
@@ -86,6 +86,14 @@ export const UserPage = {
     const query = route.value.query;
     const d = ref(null), err = ref(''), busy = ref(false);
     const tab = ref(query.tab || 'actions');
+    // phones get a dropdown instead of tabs, they don't fit next to each other
+    const tabItems = computed(() => [
+      { value: 'actions', label: 'Actions' }, { value: 'projects', label: 'Projects' },
+      ...(d.value && d.value.role === 'steward' ? [{ value: 'steward', label: 'Steward actions' }] : []),
+      { value: 'membership', label: 'Rights history' }, { value: 'activity', label: 'Activity' }
+    ]);
+    // codex draws every tab at once. the steward one reads the meta replica, so it waits until it's opened
+    const stewardOpen = ref(tab.value === 'steward');
     const wq = ref(''), wsort = ref('n');
     const per = ref(null), perErr = ref(''), perBusy = ref(false), pst = ref('all'), ptype = ref('all');
 
@@ -94,6 +102,7 @@ export const UserPage = {
       try {
         d.value = await api('user/' + encodeURIComponent(p.name), { refresh: fresh ? '1' : '' });
         document.title = p.name + ' - #gs-steward-stats';
+        if (!tabItems.value.some(t => t.value === tab.value)) tab.value = 'actions';
       } catch (e) { err.value = e.message; }
       finally { busy.value = false; }
     }
@@ -105,6 +114,7 @@ export const UserPage = {
     }
     onMounted(() => { load(false); if (tab.value === 'membership') loadPeriods(false); });
     watch(tab, t => {
+      if (t === 'steward') stewardOpen.value = true;
       setQuery({ tab: t === 'actions' ? '' : t });
       if (t === 'membership' && !per.value) loadPeriods(false);
     });
@@ -130,7 +140,7 @@ export const UserPage = {
 
     // the 6 month inactivity rule is for global sysops only
     const since = () => d.value.summary.last_ts || d.value.role_since || d.value.first_granted;
-    const inactiveFrom = () => { const t = new Date(since()); t.setUTCMonth(t.getUTCMonth() + 6); return t; };
+    const inactiveFrom = () => addMonths(since(), 6);
     const lastHint = computed(() => {
       const s = d.value && d.value.summary;
       if (!s || !s.last_ts) return '';
@@ -177,8 +187,13 @@ export const UserPage = {
     });
     const wikiCount = computed(() => (d.value ? d.value.by_wiki.filter(w => Number(w.lk) !== 1).length : 0));
     const wikiCols = [{ id: 'wiki', label: 'Project' }, { id: 'n', label: 'Actions', textAlign: 'number' }, { id: 'last_ts', label: 'Last action' }];
-    const groupCols = [{ id: 'group', label: 'Group' }, { id: 'from', label: 'From' }, { id: 'to', label: 'To' }, { id: 'current', label: 'Status' }, { id: 'log', label: 'Log' }];
-    const localCols = [{ id: 'wiki', label: 'Project' }, { id: 'type', label: 'Type' }, { id: 'from', label: 'From' }, { id: 'to', label: 'To' }, { id: 'current', label: 'Status' }, { id: 'log', label: 'Log' }];
+    // no status on phones, "present" says the same
+    const statusCol = computed(() => (phone.value ? [] : [{ id: 'current', label: 'Status' }]));
+    const groupCols = computed(() => [{ id: 'group', label: 'Group' }, { id: 'from', label: 'From' }, { id: 'to', label: 'To' }, ...statusCol.value, { id: 'log', label: 'Log' }]);
+    const localCols = computed(() => [
+      { id: 'wiki', label: 'Project' }, ...(phone.value ? [] : [{ id: 'type', label: 'Type' }]),
+      { id: 'from', label: 'From' }, { id: 'to', label: 'To' }, ...statusCol.value, { id: 'log', label: 'Log' }
+    ]);
     const wsortItems = [{ value: 'n', label: 'Most actions' }, { value: 'last', label: 'Most recent' }, { value: 'name', label: 'Project name' }];
     const links = computed(() => {
       const n = encodeURIComponent(p.name.replace(/ /g, '_'));
@@ -193,7 +208,7 @@ export const UserPage = {
       return out;
     });
     return {
-      query, d, err, busy, load, tab, wq, wsort, per, perErr, perBusy, loadPeriods, pst, ptype, grpName, pstItems, ptypeItems, localRows,
+      phone, tabItems, stewardOpen, query, d, err, busy, load, tab, wq, wsort, per, perErr, perBusy, loadPeriods, pst, ptype, grpName, pstItems, ptypeItems, localRows,
       months, heat, types, wikiRows, wikiCount, localWikis, lastHint, myBox, wikiCols, groupCols, localCols, wsortItems, links, roleName, icons, num, ago, fmtTs, fmtDate, plural
     };
   },
@@ -231,6 +246,7 @@ export const UserPage = {
       <stat-card label="Last action" :value="ago(d.summary.last_ts)" :icon="icons.clock" tone="info" :hint="lastHint"/>
       <stat-card label="Closed/Locked project actions" :value="num(d.summary.locked)" :icon="icons.lock" tone="warn" hint="Not included in total actions"/>
     </div>
+    <cdx-select v-if="phone" class="tabselect" v-model:selected="tab" :menu-items="tabItems" aria-label="Section"/>
     <cdx-tabs v-model:active="tab" :framed="true">
       <cdx-tab name="actions" label="Actions"><div class="panel tabpanel"><action-explorer :user="d.name" :initial="query" sync/></div></cdx-tab>
       <cdx-tab name="projects" label="Projects">
@@ -244,7 +260,7 @@ export const UserPage = {
           </cdx-table>
         </div>
       </cdx-tab>
-      <cdx-tab v-if="d.role === 'steward'" name="steward" label="Steward actions"><div class="panel tabpanel"><steward-panel :name="d.name"/></div></cdx-tab>
+      <cdx-tab v-if="d.role === 'steward'" name="steward" label="Steward actions"><div class="panel tabpanel"><steward-panel v-if="stewardOpen" :name="d.name"/></div></cdx-tab>
       <cdx-tab name="membership" label="Rights history">
         <div class="panel tabpanel">
           <cdx-message v-if="perErr" type="error">{{ perErr }}</cdx-message>
@@ -266,7 +282,7 @@ export const UserPage = {
               <div class="toolbar mt"><div class="grp"><cdx-select v-model:selected="pst" :menu-items="pstItems"/><cdx-select v-model:selected="ptype" :menu-items="ptypeItems"/></div><span class="muted">{{ localWikis }} of {{ plural(per.local.length, 'project') }}</span></div>
               <div v-if="!localRows.length" class="empty">No projects match.</div>
               <cdx-table v-else caption="Local administrator rights" hide-caption :columns="localCols" :data="localRows">
-                <template #item-wiki="{ item }"><span class="nw mono">{{ item }}</span></template>
+                <template #item-wiki="{ row }"><span class="mono">{{ row.wiki }}</span><span v-if="phone" class="under"><gs-tag :status="row.is_gs ? 'success' : 'notice'">{{ row.is_gs ? 'GS' : 'Non-GS' }}</gs-tag> <gs-tag v-if="row.is_locked" status="warning">Closed/Locked</gs-tag></span></template>
                 <template #item-type="{ row }"><span class="nw"><gs-tag :status="row.is_gs ? 'success' : 'notice'">{{ row.is_gs ? 'GS' : 'Non-GS' }}</gs-tag> <gs-tag v-if="row.is_locked" status="warning">Closed/Locked</gs-tag></span></template>
                 <template #item-from="{ item }"><span class="nw">{{ fmtDate(item) }}</span></template>
                 <template #item-to="{ row }"><span class="nw">{{ row.to === 'present' ? 'present' : fmtDate(row.to) }}</span><span v-if="row.note" class="muted small"> ({{ row.note }})</span></template>

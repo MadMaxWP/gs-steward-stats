@@ -4,6 +4,11 @@ import { lsJson, lsSet } from './format.js';
 
 export const store = reactive({ meta: null, me: null, error: '' });
 
+// small screens get a menu, shorter tables and folded filters. same width as in app.css
+const small = window.matchMedia('(max-width: 720px)');
+export const phone = ref(small.matches);
+small.addEventListener('change', e => { phone.value = e.matches; });
+
 // ticks every minute so "x min ago" labels keep moving while a page is open
 export const tick = ref(Date.now());
 setInterval(() => { tick.value = Date.now(); }, 60000);
@@ -11,13 +16,16 @@ setInterval(() => { tick.value = Date.now(); }, 60000);
 // old page names that now live somewhere else
 const moved = { auths: 'people', online: 'people' };
 
+// a stray % in a link makes decodeURIComponent throw
+const decode = s => { try { return decodeURIComponent(s); } catch (e) { return s; } };
+
 // routes look like #/user/Name?tab=activity
 export function parseHash() {
   const old = location.hash.match(/^#\/?([^/?]+)/);
   if (old && moved[old[1]]) history.replaceState(null, '', '#/' + moved[old[1]]);
   const h = location.hash.replace(/^#\/?/, '');
   const [path, qs] = h.split('?');
-  const parts = path.split('/').filter(Boolean).map(decodeURIComponent);
+  const parts = path.split('/').filter(Boolean).map(decode);
   return { name: parts[0] || 'home', arg: parts.slice(1).join('/'), query: Object.fromEntries(new URLSearchParams(qs || '')) };
 }
 export const route = ref(parseHash());

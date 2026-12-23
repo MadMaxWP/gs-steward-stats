@@ -3,7 +3,7 @@ import { api } from '../api.js';
 import { CdxButton, CdxCheckbox, CdxIcon, CdxMessage, CdxSelect, CdxTable, CdxTextInput, icons } from '../codex.js';
 import { ago, csvText, downloadText, fmtDate, fmtTs, num } from '../format.js';
 import { actionLabel, activity, gsInactive, roleName } from '../logs.js';
-import { pins, route, setQuery } from '../store.js';
+import { phone, pins, route, setQuery } from '../store.js';
 import { CacheBar, PeriodPicker, PinButton, periodLabel, periodRange } from '../components/common.js';
 
 // cdx-table only says which column and direction, the sorting is ours
@@ -51,7 +51,12 @@ export const UsersPage = {
       from: per.value.period === 'custom' ? per.value.from : '', to: per.value.period === 'custom' ? per.value.to : ''
     }), { deep: true });
 
-    const cols = computed(() => [
+    // on phones the role and activity go under the name, and the rest is on the user's page
+    const cols = computed(() => (phone.value ? [
+      { id: 'pin', label: '', width: '36px' }, { id: 'name', label: 'User', allowSort: true },
+      ranged.value ? { id: 'inrange', label: 'In period', allowSort: true, textAlign: 'number' } : { id: 'c30', label: '30 days', allowSort: true, textAlign: 'number' },
+      { id: 'last_ts', label: 'Last action', allowSort: true }
+    ] : [
       { id: 'pin', label: '', width: '44px' },
       { id: 'name', label: 'User', allowSort: true }, { id: 'role', label: 'Role', allowSort: true },
       { id: 'role_since', label: 'Current role since', allowSort: true },
@@ -60,7 +65,7 @@ export const UsersPage = {
       { id: 'c90', label: '90 days', allowSort: true, textAlign: 'number' }, { id: 'wikis', label: 'Projects', allowSort: true, textAlign: 'number' },
       { id: 'locked', label: 'Closed/Locked projects', allowSort: true, textAlign: 'number' },
       { id: 'last_ts', label: 'Last action', allowSort: true }, { id: 'activity', label: 'Activity' }
-    ]);
+    ]));
     const levelItems = [
       { value: 'all', label: 'All activity levels' }, { value: 'active', label: 'Active' }, { value: 'moderate', label: 'Moderate' },
       { value: 'semi', label: 'Low activity' }, { value: 'inactive', label: 'Inactive' }
@@ -93,7 +98,7 @@ export const UsersPage = {
     const wikiLog = (name, l) => 'https://' + l.domain + '/wiki/Special:Log?type=' + encodeURIComponent(l.log_type)
       + '&subtype=' + encodeURIComponent(l.log_action || '') + '&user=' + encodeURIComponent(name);
     const entryUrl = (name, l) => (!l.domain ? null : l.log_id ? 'https://' + l.domain + '/wiki/Special:Redirect/logid/' + l.log_id : wikiLog(name, l));
-    return { d, err, busy, load, q, level, role, pinnedOnly, per, ranged, label, sort, cols, levelItems, roleItems, rows, inactive, exportCsv, activity, actionLabel, entryUrl, roleName, icons, num, ago, fmtDate, fmtTs };
+    return { phone, d, err, busy, load, q, level, role, pinnedOnly, per, ranged, label, sort, cols, levelItems, roleItems, rows, inactive, exportCsv, activity, actionLabel, entryUrl, roleName, icons, num, ago, fmtDate, fmtTs };
   },
   template: `
 <div>
@@ -115,11 +120,11 @@ export const UsersPage = {
         <period-picker v-model="per"/>
         <cdx-checkbox v-model="pinnedOnly" :inline="true">Pinned only</cdx-checkbox>
       </div>
-      <div class="grp"><span class="muted">{{ rows.length }} of {{ d.users.length }} users</span><cdx-button @click="exportCsv"><cdx-icon :icon="icons.download"/> CSV</cdx-button></div>
+      <div class="grp"><span class="muted count">{{ rows.length }} of {{ d.users.length }} users</span><cdx-button @click="exportCsv"><cdx-icon :icon="icons.download"/> CSV</cdx-button></div>
     </div>
     <cdx-table caption="Stewards and global sysops" hide-caption :columns="cols" :data="rows" v-model:sort="sort">
       <template #item-pin="{ row }"><pin-button :name="row.name"/></template>
-      <template #item-name="{ row }"><a class="uname" :href="'#/user/' + encodeURIComponent(row.name)"><b>{{ row.name }}</b></a></template>
+      <template #item-name="{ row }"><a class="uname" :href="'#/user/' + encodeURIComponent(row.name)"><b>{{ row.name }}</b></a><span v-if="phone" class="under"><role-tag :role="row.role"/> <gs-tag :status="activity(row).chip">{{ activity(row).label }}</gs-tag></span></template>
       <template #item-role="{ row }"><role-tag :role="row.role"/></template>
       <template #item-role_since="{ row }">
         <span v-if="row.first_granted && fmtDate(row.first_granted) !== fmtDate(row.role_since)" class="nw muted" v-tooltip="'First global rights: ' + fmtDate(row.first_granted)">{{ fmtDate(row.role_since) || 'unknown' }}</span>

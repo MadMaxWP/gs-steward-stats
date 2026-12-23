@@ -5,8 +5,8 @@ import { computed, onMounted, ref, watch } from 'vue';
 import { api } from '../api.js';
 import { CdxButton, CdxCheckbox, CdxField, CdxIcon, CdxMessage, CdxSelect, CdxTextInput, icons } from '../codex.js';
 import { ago, fmtTs, num } from '../format.js';
-import { CacheBar, Pager } from './common.js';
-import { route, setQuery } from '../store.js';
+import { CacheBar, FilterToggle, Pager } from './common.js';
+import { phone, route, setQuery } from '../store.js';
 
 const groupNames = { bureaucrat: 'bureaucrat', 'interface-admin': 'interface admin', sysop: 'admin', bot: 'bot' };
 const groupOrder = ['bureaucrat', 'interface-admin', 'sysop', 'bot'];
@@ -43,7 +43,7 @@ export function countsFor(w, days) {
 const ops = { lt: (a, b) => a < b, le: (a, b) => a <= b, eq: (a, b) => a === b, ge: (a, b) => a >= b, gt: (a, b) => a > b };
 
 export const LocalRights = {
-  components: { CdxButton, CdxCheckbox, CdxField, CdxIcon, CdxMessage, CdxSelect, CdxTextInput, CacheBar, Pager },
+  components: { CdxButton, CdxCheckbox, CdxField, CdxIcon, CdxMessage, CdxSelect, CdxTextInput, CacheBar, FilterToggle, Pager },
   setup() {
     const q0 = route.value.query;
     const d = ref(null), err = ref(''), busy = ref(false);
@@ -122,10 +122,23 @@ export const LocalRights = {
     const whoItems = [{ value: 'all', label: 'total' }, { value: 'active', label: 'active' }];
     const opItems = [{ value: 'lt', label: 'less than' }, { value: 'le', label: 'at most' }, { value: 'eq', label: 'exactly' }, { value: 'ge', label: 'at least' }, { value: 'gt', label: 'more than' }];
     const ruleIsPair = computed(() => !!fields.find(f => f.id === rule.value.field && f.a));
+    const more = ref(false);
+    const filtersOn = computed(() => (days.value !== '30') + quick.value.length + !!rule.value.field);
+    // phones have no table header to sort by, so a dropdown
+    const sortItems = [
+      { value: 'wiki', label: 'Project name' }, { value: 'admins', label: 'Local admins' }, { value: 'adminsA', label: 'Active local admins' },
+      { value: 'ia', label: 'Interface admins' }, { value: 'crats', label: 'Bureaucrats' }, { value: 'bots', label: 'Bots' },
+      { value: 'stewards', label: 'Stewards active' }, { value: 'gs', label: 'Global sysops active' }
+    ].flatMap(x => (x.value === 'wiki' ? [{ value: 'wiki:asc', label: x.label }] : [{ value: x.value + ':desc', label: x.label + ', most first' }, { value: x.value + ':asc', label: x.label + ', fewest first' }]));
+    const sortPick = computed({
+      get: () => sort.value.key + ':' + sort.value.dir,
+      set: v => { const [key, dir] = v.split(':'); sort.value = { key, dir }; }
+    });
+    const pairItems = [['admins', 'Local admins'], ['ia', 'Interface admins'], ['crats', 'Bureaucrats']];
     const reset = () => { q.value = ''; quick.value = []; rule.value = { field: '', who: 'all', op: 'lt', n: '' }; sort.value = { key: 'wiki', dir: 'asc' }; };
 
     return {
-      d, err, busy, load, q, days, quick, rule, sort, page, pages, rows, pageRows, setSort, ariaSort, open, toggle, expandAll, collapseAll, anyOpen,
+      phone, more, filtersOn, sortItems, sortPick, pairItems, d, err, busy, load, q, days, quick, rule, sort, page, pages, rows, pageRows, setSort, ariaSort, open, toggle, expandAll, collapseAll, anyOpen,
       cut, holders, groupLabel, newest, userLink, caLink, when, dayItems, quickItems, fieldItems, whoItems, opItems, ruleIsPair, reset,
       ago, fmtTs, num, icons
     };
@@ -138,8 +151,9 @@ export const LocalRights = {
     <cdx-message v-if="!d.wikis.length" type="notice">Local rights haven't been collected yet. They fill in after the next update run, which happens every 3 hours.</cdx-message>
     <template v-else>
       <p class="muted small lr-updated">Read from the Wiki Replicas every 12 hours. Last updated {{ ago(d.newest) }}.</p>
-      <div class="filters">
+      <div class="filters" :class="{ more }">
         <cdx-field class="wide"><template #label>Search</template><cdx-text-input v-model="q" clearable :start-icon="icons.search" placeholder="Project, domain or user name"/></cdx-field>
+        <filter-toggle v-model="more" :count="filtersOn"/>
         <cdx-field class="wide"><template #label>Activity period</template><cdx-select v-model:selected="days" :menu-items="dayItems"/></cdx-field>
         <cdx-field :is-fieldset="true" class="wide">
           <template #label>Only projects with</template>
@@ -159,10 +173,37 @@ export const LocalRights = {
           <cdx-button :disabled="!anyOpen" @click="collapseAll"><cdx-icon :icon="icons.up"/> Collapse all</cdx-button>
           <cdx-button weight="quiet" @click="reset"><cdx-icon :icon="icons.reset"/> Reset</cdx-button>
         </div>
-        <span class="muted">{{ num(rows.length) }} of {{ num(d.wikis.length) }} projects</span>
+        <cdx-select v-if="phone" v-model:selected="sortPick" :menu-items="sortItems" default-label="Sort by" aria-label="Sort by"/>
+        <span class="muted count">{{ num(rows.length) }} of {{ num(d.wikis.length) }} projects</span>
       </div>
       <p class="lr-legend"><b>Total</b>: accounts holding the right. <b>Active</b>: of those, how many made an edit or log action in the last {{ days }} days. <b>Steward and GS activity</b>: how many stewards and global sysops made an admin action on the project in that time.</p>
-      <div class="lr-wrap">
+      <ul v-if="phone" class="lr-cards">
+        <li v-for="r in pageRows" :key="r.w.wiki">
+          <div class="lr-cardhead">
+            <a class="mono" :href="'#/project/' + encodeURIComponent(r.w.wiki)"><b>{{ r.w.wiki }}</b></a>
+            <cdx-button weight="quiet" :aria-expanded="open.has(r.w.wiki) ? 'true' : 'false'" :aria-label="(open.has(r.w.wiki) ? 'Hide' : 'Show') + ' rights holders on ' + r.w.wiki" @click="toggle(r.w.wiki)"><cdx-icon :icon="open.has(r.w.wiki) ? icons.up : icons.down"/></cdx-button>
+          </div>
+          <dl>
+            <div v-for="[k, name] in pairItems" :key="k"><dt>{{ name }}</dt><dd><span :class="{ 'lr-zero': !r.c[k] }">{{ r.c[k] || 'None' }}</span><span v-if="r.c[k]" :class="r.c[k + 'A'] ? 'muted' : 'lr-zero'">, {{ r.c[k + 'A'] }} active</span></dd></div>
+            <div><dt>Bots</dt><dd>{{ r.c.bots || '–' }}<span v-if="r.c.adminBots" class="muted">, {{ r.c.adminBots }} with admin</span></dd></div>
+            <div v-if="r.c.filter"><dt>Abuse filter</dt><dd>{{ r.c.filter }}</dd></div>
+            <div><dt>Stewards active</dt><dd>{{ r.c.stewards || '–' }}</dd></div>
+            <div><dt>Global sysops active</dt><dd>{{ r.c.gs || '–' }}</dd></div>
+          </dl>
+          <template v-if="open.has(r.w.wiki)">
+            <p v-if="!r.w.holders.length" class="muted small">No one holds these groups on {{ r.w.wiki }}.</p>
+            <ul v-else class="lr-people">
+              <li v-for="h in holders(r.w)" :key="h.n">
+                <div><a :href="userLink(r.w, h.n)" target="_blank" rel="noopener">{{ h.n }}</a> <a class="ca" :href="caLink(h.n)" target="_blank" rel="noopener" title="CentralAuth">CA</a></div>
+                <span class="tags"><gs-tag v-if="h.f">abuse filter account</gs-tag><gs-tag v-else-if="h.s">service account</gs-tag><template v-else><gs-tag v-for="g in h.g" :key="g">{{ groupLabel(g) }}</gs-tag><role-tag v-if="h.r" :role="h.r"/></template></span>
+                <div class="muted small">Last edit {{ when(h.e) }}, last log action {{ when(h.l) }}</div>
+              </li>
+            </ul>
+          </template>
+        </li>
+        <li v-if="!pageRows.length" class="empty">No projects match these filters.</li>
+      </ul>
+      <div v-else class="lr-wrap">
         <table class="lr-table">
           <thead>
             <tr>

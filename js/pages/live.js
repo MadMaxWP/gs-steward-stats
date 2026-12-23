@@ -4,7 +4,7 @@ import { CdxButton, CdxCheckbox, CdxField, CdxIcon, CdxMessage, CdxSelect, CdxTe
 import { ago, lsGet, lsJson, lsSet, num } from '../format.js';
 import { liveCats } from '../logs.js';
 import { ActionList, modeItems } from '../components/actions.js';
-import { Pager } from '../components/common.js';
+import { FilterToggle, Pager } from '../components/common.js';
 import { alertFor, chime, every, liveFilters, markSeen, matchesFilters, startAudio, syncSince } from '../livewatch.js';
 
 // the feed keeps up to this many actions in the browser, the listener holds 12 hours
@@ -28,7 +28,7 @@ function mergeSorted(fresh, old) {
 }
 
 export const LivePage = {
-  components: { ActionList, Pager, CdxSelect, CdxTextInput, CdxToggleButtonGroup, CdxButton, CdxCheckbox, CdxIcon, CdxMessage, CdxField },
+  components: { ActionList, FilterToggle, Pager, CdxSelect, CdxTextInput, CdxToggleButtonGroup, CdxButton, CdxCheckbox, CdxIcon, CdxMessage, CdxField },
   setup() {
     // shallowRef: a new array is put in on each change, nothing inside is watched
     const items = shallowRef([]), pending = shallowRef([]);
@@ -129,13 +129,15 @@ export const LivePage = {
       return n + pending.value.filter(i => i._t >= from).length;
     });
     const lastEvent = computed(() => (status.value && status.value.last_event_ms ? ago(new Date(status.value.last_event_ms).toISOString()) : 'not yet'));
+    const more = ref(false);
+    const filtersOn = computed(() => (role.value !== 'all') + (cat.value !== 'all') + (per.value !== '50') + !!alerts.value.sound + !!alerts.value.notify);
     const clear = () => { items.value = []; pending.value = []; page.value = 1; };
     // the pager sits under the list, bring the top of the list back into view
     const listTop = ref(null);
     watch(page, () => { const el = listTop.value; if (el && el.getBoundingClientRect().top < 0) el.scrollIntoView({ block: 'start' }); });
 
     return {
-      items, pending, status, err, loaded, paused, mode, role, cat, q, per, page, pages, pageRows, alerts, permission, askPermission,
+      more, filtersOn, items, pending, status, err, loaded, paused, mode, role, cat, q, per, page, pages, pageRows, alerts, permission, askPermission,
       catItems, roleItems, perItems, modeItems, filtered, pendingMatching, lastHour, lastEvent, clear, showNew, listTop, icons, num
     };
   },
@@ -147,8 +149,9 @@ export const LivePage = {
   <cdx-message v-else-if="status && !status.context_ok" type="warning" inline>Connected, but the list of stewards, global sysops or GS projects could not be loaded yet, so some actions may be missed. Retrying every minute.</cdx-message>
   <cdx-message v-else-if="status" type="success" inline>Connected. Tracking {{ status.stewards }} stewards, {{ status.global_sysops }} global sysops and {{ status.wikis }} projects. Last event {{ lastEvent }}.</cdx-message>
   <section class="panel mt">
-    <div class="filters">
+    <div class="filters" :class="{ more }">
       <cdx-field class="wide"><template #label>Search</template><cdx-text-input v-model="q" clearable :start-icon="icons.search" placeholder="User, project, target or reason"/></cdx-field>
+      <filter-toggle v-model="more" :count="filtersOn"/>
       <cdx-field><template #label>Role</template><cdx-select v-model:selected="role" :menu-items="roleItems"/></cdx-field>
       <cdx-field><template #label>Action</template><cdx-select v-model:selected="cat" :menu-items="catItems"/></cdx-field>
       <cdx-field><template #label>Page size</template><cdx-select v-model:selected="per" :menu-items="perItems"/></cdx-field>
@@ -164,7 +167,7 @@ export const LivePage = {
     <div class="toolbar" ref="listTop">
       <div class="grp"><cdx-toggle-button-group v-model="mode" :buttons="modeItems"/></div>
       <div class="grp">
-        <span class="muted">{{ num(filtered.length) }} shown, {{ num(lastHour) }} in the last hour</span>
+        <span class="muted count">{{ num(filtered.length) }} shown, {{ num(lastHour) }} in the last hour</span>
         <cdx-button @click="paused = !paused"><cdx-icon :icon="paused ? icons.play : icons.pause"/> {{ paused ? 'Resume' : 'Pause' }}</cdx-button>
         <cdx-button @click="clear"><cdx-icon :icon="icons.clear"/> Clear</cdx-button>
       </div>

@@ -3,7 +3,7 @@ import { api } from '../api.js';
 import { CdxButton, CdxMessage, CdxTable, icons } from '../codex.js';
 import { ago, fillMonths, fmtDay, fmtTs, monthNames, num, plural, ymFromDate, ymMonthsBack } from '../format.js';
 import { activity, gsInactive, roleName } from '../logs.js';
-import { pins, route, setQuery } from '../store.js';
+import { phone, pins, route, setQuery } from '../store.js';
 import { ActionList } from '../components/actions.js';
 import { BarChart, RankBars } from '../components/charts.js';
 import { CacheBar, PeriodPicker, PinButton, StatCard, periodLabel, periodRange } from '../components/common.js';
@@ -82,15 +82,15 @@ export const HomePage = {
     const inactive = computed(() => users.value.filter(gsInactive).length);
     const label = computed(() => periodLabel(per.value));
 
-    const pinCols = [
-      { id: 'pin', label: '', width: '44px' }, { id: 'name', label: 'User' }, { id: 'role', label: 'Role' },
-      { id: 'c30', label: '30 days', textAlign: 'number' }, { id: 'last_ts', label: 'Last action' }, { id: 'activity', label: 'Activity' }
-    ];
+    const pinCols = computed(() => [
+      { id: 'pin', label: '', width: '44px' }, { id: 'name', label: 'User' }, ...(phone.value ? [] : [{ id: 'role', label: 'Role' }]),
+      { id: 'c30', label: '30 days', textAlign: 'number' }, { id: 'last_ts', label: 'Last action' }, ...(phone.value ? [] : [{ id: 'activity', label: 'Activity' }])
+    ]);
     const pinned = computed(() => users.value.filter(u => pins.value.includes(u.name)));
 
     return {
       d, err, busy, load, per, range, ranged, recent, top, months, active, activeInRange, gsCount, inactive, label,
-      pinCols, pinned, year, yearLine, yearDone, yearLink, activity, roleName, icons, num, ago, fmtTs
+      phone, pinCols, pinned, year, yearLine, yearDone, yearLink, activity, roleName, icons, num, ago, fmtTs
     };
   },
   template: `
@@ -122,7 +122,7 @@ export const HomePage = {
       <div class="panelhead"><h2>Pinned users</h2><a href="#/users?pinned=1">Show in users list</a></div>
       <cdx-table caption="Pinned users" hide-caption :columns="pinCols" :data="pinned">
         <template #item-pin="{ row }"><pin-button :name="row.name"/></template>
-        <template #item-name="{ row }"><a :href="'#/user/' + encodeURIComponent(row.name)"><b>{{ row.name }}</b></a></template>
+        <template #item-name="{ row }"><a :href="'#/user/' + encodeURIComponent(row.name)"><b>{{ row.name }}</b></a><span v-if="phone" class="under"><role-tag :role="row.role"/> <gs-tag :status="activity(row).chip">{{ activity(row).label }}</gs-tag></span></template>
         <template #item-role="{ row }"><role-tag :role="row.role"/></template>
         <template #item-c30="{ item }">{{ num(item) }}</template>
         <template #item-last_ts="{ item }"><span class="muted nw" v-tooltip="item ? fmtTs(item) + ' UTC' : 'No actions yet'">{{ ago(item) }}</span></template>

@@ -11,6 +11,16 @@ from stats.wikimedia import dec, replica
 admin_types = ("delete", "block", "protect", "merge", "import", "abusefilter")
 extra_groups = ("bureaucrat", "interface-admin", "checkuser", "suppress", "bot")
 
+# mediawiki's own system accounts (core and extensions). they can hold groups
+# after a wiki is set up or imported, but nobody uses them, so they never count
+# as people. the abuse filter's account goes under its own column
+service_names = {
+    "MediaWiki default", "Maintenance script", "MediaWiki message delivery", "Flow talk page manager",
+    "MediaWiki spam cleanup", "Babel AutoCreate", "Global rename script", "Move page script",
+    "Delete page script", "Template namespace initialisation script",
+}
+filter_names = {"Abuse filter", "Edit filter"}
+
 # WMF, WMUK, WMDE... as a word, or (WMF) style brackets. those are staff or
 # chapter accounts with no edits, not the abuse filter
 staff_word = re.compile(r"\b(WM[A-Z]*|Wmf)\b")
@@ -75,6 +85,8 @@ def fetch(dbname):
     admins = []
     for name, _aid, grps, last_edit, last_log, last_admin, edits30, admin30, admin90 in rows:
         name = dec(name)
+        if name in service_names:
+            continue  # not a person, left out in the local rights view too
         groups = sorted(set(dec(grps or "").split(",")) & set(extra_groups))
         last_edit, last_log, last_admin = dec(last_edit), dec(last_log), dec(last_admin)
         admins.append({
@@ -83,7 +95,7 @@ def fetch(dbname):
             "bot": "bot" in groups,
             # sysop with no edits at all is almost always the abuse filter account ;)
             # but staff accounts often have none either, see looks_staff
-            "filter": not last_edit and not looks_staff(name),
+            "filter": name in filter_names or (not last_edit and not looks_staff(name)),
             "role": team.get(name),
             "last_edit": to_iso(last_edit),
             "last_log": to_iso(last_log),

@@ -17,9 +17,14 @@ bp = Blueprint("api", __name__, url_prefix="/api")
 
 # csv exports stream straight from the db. one at a time per user, and capped
 export_cap = 500000
-export_gap = 20
+export_max = 900  # after this long an export that never finished doesn't count any more
 _exports = {}
 _exports_lock = threading.Lock()
+
+
+# for pages that only read a stored row or two. short, because the read only copy of
+# toolsdb can be a bit behind, and then an old answer is kept under the new version
+short = 300
 
 
 def stamp(ts):
@@ -72,17 +77,17 @@ def people_hide():
 
 @bp.route("/meta")
 def meta():
-    data, ts = cached(("meta", queries.data_version()), 3600, queries.meta, force())
+    data, ts = cached(("meta", queries.data_version()), short, queries.meta, force())
     return jsonify({**data, "cached_at": stamp(ts)})
 
 
 @bp.route("/overview")
 def overview():
     ver, fresh = queries.data_version(), force()
-    data, ts = cached(("overview", ver), 3600, queries.overview, fresh)
-    recent, _ = cached(("recent", ver), 3600, lambda: queries.find_actions({}, 0, 15), fresh)
+    data, ts = cached(("overview", ver), short, queries.overview, fresh)
+    recent, _ = cached(("recent", ver), short, lambda: queries.find_actions({}, 0, 15), fresh)
     # kept apart from the stored overview, and short lived, so nobody stays listed past their time
-    removed, _ = cached(("removed", ver), 600, queries.recently_removed, fresh)
+    removed, _ = cached(("removed", ver), short, queries.recently_removed, fresh)
     return jsonify({**data, "recent": recent, "removed": removed, "cached_at": stamp(ts)})
 
 
@@ -127,13 +132,13 @@ def user_periods(name):
 
 @bp.route("/projects")
 def projects():
-    data, ts = cached(("projects", queries.data_version()), 3600, queries.projects, force())
+    data, ts = cached(("projects", queries.data_version()), short, queries.projects, force())
     return jsonify({"rows": data, "cached_at": stamp(ts)})
 
 
 @bp.route("/project/<dbname>")
 def project(dbname):
-    data, ts = cached(("project", dbname, queries.data_version()), 3600, lambda: queries.project_detail(dbname), force())
+    data, ts = cached(("project", dbname, queries.data_version()), short, lambda: queries.project_detail(dbname), force())
     if data is None:
         return jsonify({"error": "Unknown project"}), 404
     return jsonify({**data, "cached_at": stamp(ts)})
@@ -179,8 +184,8 @@ def actions():
 def export(f):
     who = auth.current_user() or request.remote_addr
     with _exports_lock:
-        if time.time() - _exports.get(who, 0) < export_gap:
-            return jsonify({"error": "An export was started a moment ago. Please wait a few seconds."}), 429
+        if time.time() - _exports.get(who, 0) < export_max:
+            return jsonify({"error": "Your last export is still running. Please wait for it to finish."}), 429
         _exports[who] = time.time()
 
     head = ["timestamp_utc", "wiki", "domain", "user", "role", "log_type", "log_action", "title", "locked_wiki", "comment", "params", "log_url"]

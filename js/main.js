@@ -1,11 +1,11 @@
 // app shell: header, router and footer. pages live in ./pages
 import { computed, createApp, onMounted, ref, watch } from 'vue';
 import { api } from './api.js';
-import { CdxButton, CdxIcon, CdxInfoChip, CdxMenuButton, CdxProgressIndicator, CdxToast, CdxTooltip, icons } from './codex.js';
+import { CdxButton, CdxDialog, CdxIcon, CdxInfoChip, CdxMenuButton, CdxProgressIndicator, CdxToast, CdxTooltip, icons } from './codex.js';
 import { lsSet } from './format.js';
 import { navCount, route, store } from './store.js';
 import { dropToast, startWatch, toast, unseen } from './livewatch.js';
-import { GsTag, RoleTag, StaleBanner, SyncNote } from './components/common.js';
+import { ActivityTag, GsTag, RoleTag, StaleBanner, SyncNote } from './components/common.js';
 import { AboutPage } from './pages/about.js';
 import { ExplorerPage } from './pages/explorer.js';
 import { HomePage } from './pages/home.js';
@@ -41,7 +41,7 @@ async function loadMeta() {
 const dataPages = ['home', 'users', 'user', 'explorer', 'projects', 'project', 'year'];
 
 const App = {
-  components: { HomePage, UsersPage, UserPage, ExplorerPage, ProjectsPage, ProjectPage, LivePage, PeoplePage, YearPage, AboutPage, StaleBanner, CdxIcon, CdxButton, CdxMenuButton, CdxToast },
+  components: { HomePage, UsersPage, UserPage, ExplorerPage, ProjectsPage, ProjectPage, LivePage, PeoplePage, YearPage, AboutPage, StaleBanner, CdxDialog, CdxIcon, CdxButton, CdxMenuButton, CdxToast },
   setup() {
     onMounted(() => { loadMeta(); loadMe(); startWatch(); });
     // pick up a newer sync time when moving to another page
@@ -85,6 +85,9 @@ const App = {
     const switchView = () => { const v = deskview ? 'mobile' : 'desktop'; lsSet('gs-view', v); location.replace(location.pathname + '?view=' + v + location.hash); };
     // on phones the name, theme and log out live in one menu so the header fits one row
     const acctSel = ref(null);
+    // easy to hit by accident on a phone, so it asks first there
+    const askLogout = ref(false);
+    const logOut = () => { location.href = 'logout'; };
     const acctItems = computed(() => [
       { value: 'me', label: (store.me && store.me.username) || '', description: myPage.value ? 'Your page' : 'Logged in', icon: icons.user },
       { value: 'theme', label: theme.value === 'dark' ? 'Light mode' : 'Dark mode', icon: theme.value === 'dark' ? icons.sun : icons.moon },
@@ -95,11 +98,11 @@ const App = {
       if (v === 'me' && myPage.value) location.hash = myPage.value.slice(1);
       else if (v === 'theme') toggleTheme();
       else if (v === 'view') switchView();
-      else if (v === 'logout') location.href = 'logout';
+      else if (v === 'logout') { if (canSwitch || deskview) askLogout.value = true; else logOut(); }
       acctSel.value = null;
     }
     const viewLive = () => { dropToast(); location.hash = '#/live'; };
-    return { navItems, goTo, toast, dropToast, viewLive, unseen, route, navCount, nav, current, showStale, myPage, store, theme, toggleTheme, icons, logo, source, commit, acctSel, acctItems, onAcct };
+    return { navItems, goTo, toast, dropToast, viewLive, unseen, route, navCount, nav, current, showStale, myPage, store, theme, toggleTheme, icons, logo, source, commit, acctSel, acctItems, onAcct, askLogout, logOut };
   },
   template: `
 <div class="shell">
@@ -116,6 +119,7 @@ const App = {
     <div class="themesw"><cdx-button weight="quiet" :aria-label="theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'" v-tooltip="theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'" @click="toggleTheme"><cdx-icon :icon="theme === 'dark' ? icons.sun : icons.moon"/></cdx-button></div>
   </div></header>
   <cdx-toast v-if="toast" :key="toast.id" type="subtle" standalone :auto-dismiss="6000" action-button-label="View" @action-button-click="viewLive" @user-dismissed="dropToast" @auto-dismissed="dropToast">{{ toast.text }}</cdx-toast>
+  <cdx-dialog v-model:open="askLogout" title="Log out?" :use-close-button="true" :primary-action="{ label: 'Log out', actionType: 'destructive' }" :default-action="{ label: 'Cancel' }" @primary="logOut" @default="askLogout = false">You will need to log in again to use this tool.</cdx-dialog>
   <main>
     <stale-banner v-if="showStale"/>
     <home-page v-if="route.name === 'home'" :key="'home' + navCount"/>
@@ -138,6 +142,7 @@ const App = {
 };
 
 const app = createApp(App);
+app.component('ActivityTag', ActivityTag);
 app.component('GsTag', GsTag);
 app.component('RoleTag', RoleTag);
 app.component('SyncNote', SyncNote);

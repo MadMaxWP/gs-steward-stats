@@ -40,6 +40,10 @@ export const addMonths = (date, n) => {
   return t;
 };
 export const monthsAgo = n => addMonths(new Date(), -n);
+// "in 16 days", "yesterday", in whole utc days
+const relDays = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
+const dayNo = date => Math.floor(new Date(date).getTime() / 86400000);
+export const inDays = date => relDays.format(dayNo(date) - dayNo(Date.now()), 'day');
 export const today = () => new Date().toISOString().slice(0, 10);
 export const daysAgo = n => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
 

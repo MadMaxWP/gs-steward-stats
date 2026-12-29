@@ -26,7 +26,10 @@ export const UsersPage = {
     const per = ref({ period: q0.period || 'all', from: q0.from || '', to: q0.to || '' });
     const range = computed(() => periodRange(per.value));
     const ranged = ref(null);
-    const sort = ref(range.value ? { inrange: 'desc' } : { c30: 'desc' });
+    // phones have one number column: the chosen period, or the total for all time
+    const mainCol = computed(() => (range.value ? 'inrange' : phone.value ? 'total' : 'c30'));
+    const sort = ref({ [mainCol.value]: 'desc' });
+    watch(mainCol, col => { sort.value = { [col]: 'desc' }; });
 
     async function load(fresh) {
       busy.value = true;
@@ -37,14 +40,15 @@ export const UsersPage = {
     }
     async function loadRange(fresh) {
       if (!range.value) { ranged.value = null; return; }
-      try { ranged.value = await api('period', { from: range.value.from, to: range.value.to, refresh: fresh ? '1' : '' }); }
-      catch (e) { err.value = e.message; }
+      const asked = range.value;
+      try {
+        const found = await api('period', { from: asked.from, to: asked.to, refresh: fresh ? '1' : '' });
+        // another period may have been picked while this one was loading
+        if (range.value && range.value.from === asked.from && range.value.to === asked.to) ranged.value = found;
+      } catch (e) { err.value = e.message; }
     }
     onMounted(() => load(false));
-    watch(per, (v, old) => {
-      if ((v.period === 'all') !== (old.period === 'all')) sort.value = v.period === 'all' ? { c30: 'desc' } : { inrange: 'desc' };
-      loadRange(false);
-    }, { deep: true });
+    watch(per, () => loadRange(false), { deep: true });
     watch([q, level, role, pinnedOnly, per], () => setQuery({
       q: q.value, level: level.value === 'all' ? '' : level.value, role: role.value === 'all' ? '' : role.value, pinned: pinnedOnly.value ? '1' : '',
       period: per.value.period === 'all' ? '' : per.value.period,
@@ -54,7 +58,7 @@ export const UsersPage = {
     // on phones the role and activity go under the name, and the rest is on the user's page
     const cols = computed(() => (phone.value ? [
       { id: 'pin', label: '', width: '36px' }, { id: 'name', label: 'User', allowSort: true },
-      ranged.value ? { id: 'inrange', label: 'In period', allowSort: true, textAlign: 'number' } : { id: 'c30', label: '30 days', allowSort: true, textAlign: 'number' },
+      ranged.value ? { id: 'inrange', label: 'In period', allowSort: true, textAlign: 'number' } : { id: 'total', label: 'All time', allowSort: true, textAlign: 'number' },
       { id: 'last_ts', label: 'Last action', allowSort: true }
     ] : [
       { id: 'pin', label: '', width: '44px' },

@@ -1,8 +1,8 @@
 import { computed, onMounted, ref, watch } from 'vue';
 import { api } from '../api.js';
 import { CdxCheckbox, CdxIcon, CdxMessage, CdxSelect, CdxTab, CdxTable, CdxTabs, CdxTextInput, icons } from '../codex.js';
-import { addMonths, ago, fillMonths, fmtDate, fmtDay, fmtTs, monthsAgo, num, plural } from '../format.js';
-import { actionLabel, activity, roleName } from '../logs.js';
+import { ago, fillMonths, fmtDate, fmtDay, fmtTs, num, plural } from '../format.js';
+import { actionLabel, activity, auditUrl, inactiveNote, roleName } from '../logs.js';
 import { phone, route, setQuery, store } from '../store.js';
 import { ActionExplorer, ActionList } from '../components/actions.js';
 import { BarChart, Heatmap, RankBars } from '../components/charts.js';
@@ -138,33 +138,17 @@ export const UserPage = {
     });
     const localWikis = computed(() => new Set(localRows.value.map(r => r.wiki)).size);
 
-    // the 6 month inactivity rule is for global sysops only
-    const since = () => d.value.summary.last_ts || d.value.role_since || d.value.first_granted;
-    const inactiveFrom = () => addMonths(since(), 6);
-    const lastHint = computed(() => {
-      const s = d.value && d.value.summary;
-      if (!s || !s.last_ts) return '';
-      let h = fmtTs(s.last_ts);
-      if (d.value.role === 'global-sysop' && new Date(s.last_ts) < monthsAgo(4)) {
-        const t = inactiveFrom();
-        h += (t <= new Date() ? ' · inactive since ' : ' · inactive from ') + fmtDay(t.toISOString());
-      }
-      return h;
-    });
+    const person = computed(() => ({ role: d.value.role, last_ts: d.value.summary.last_ts, role_since: d.value.role_since, first_granted: d.value.first_granted }));
+    // the exact time is on the card, so the day is written the same way
+    const note = computed(() => (d.value.removal ? '' : inactiveNote(person.value, day => fmtDay(day.toISOString()))));
+    const lastHint = computed(() => (d.value ? [fmtTs(d.value.summary.last_ts), note.value].filter(Boolean).join(' · ') : ''));
     // only on your own page
     const myBox = computed(() => {
       if (!d.value || !store.me || store.me.username !== d.value.name) return null;
-      const a = activity({ last_ts: d.value.summary.last_ts, role_since: d.value.role_since, first_granted: d.value.first_granted });
       const where = d.value.role === 'steward' ? ' on a GS wiki' : '';
       const last = d.value.summary.last_ts ? 'Last recorded action' + where + ' ' + ago(d.value.summary.last_ts) + '.'
         : 'No recorded actions' + (where ? ' on GS wikis' : '') + ' yet.';
-      let note = '';
-      if (d.value.role === 'global-sysop' && since()) {
-        const day = fmtDay(inactiveFrom().toISOString());
-        if (a.key === 'inactive') note = 'Inactive since ' + day + '.';
-        else if (a.key === 'semi') note = "You'll count as inactive from " + day + ' if there are no more actions.';
-      }
-      return { a, text: note ? last + ' ' + note : last };
+      return { a: activity(person.value), text: last + (note.value ? ' ' + note.value + '.' : '') };
     });
     const months = computed(() => (d.value ? fillMonths(d.value.monthly).slice(-36) : []));
     const heat = computed(() => {
@@ -204,6 +188,7 @@ export const UserPage = {
         ['On-wiki stats', 'https://meta.wikimedia.org/wiki/User:Max/GlobalSysopStats/' + n],
         ['Year in review', '#/year?user=' + encodeURIComponent(p.name)]
       ];
+      if (d.value && d.value.role === 'global-sysop' && !d.value.removal) out.push(['Global groups audit', auditUrl + 'user/' + n]);
       if (d.value && d.value.role === 'steward') out.push(['CheckUser statistics', 'https://meta.wikimedia.org/wiki/Stewards/CheckUser_statistics_for_loginwiki']);
       return out;
     });

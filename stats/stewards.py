@@ -121,7 +121,8 @@ def rev_filter(prefix, aid, periods):
 
 def build_summary(name, periods):
     now = datetime.now(timezone.utc).replace(tzinfo=None)
-    since = [(now - timedelta(days=d)).strftime("%Y%m%d%H%M%S") for d in (30, 90, 365)]
+    # whole utc days including today
+    since = [(now - timedelta(days=d - 1)).strftime("%Y%m%d000000") for d in (30, 90, 365)]
     types = list(type_to_cat)
     tph = ",".join(["%s"] * len(types))
     lp, lpar = period_sql("log_timestamp", periods)

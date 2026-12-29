@@ -222,6 +222,9 @@ main { flex: 1 0 auto; width: 100%; max-width: 1320px; margin: 0 auto; padding: 
 .aboutbtns { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 20px; }
 
 @media (max-width: 1000px) { .filters { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* desktop view on a phone: stop the browser from enlarging some of the text */
+.deskview { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+
 /* header menu and filter button, only on small screens */
 .navmenu, .ftoggle { display: none; }
 .navdot { position: absolute; top: 6px; right: 6px; width: 8px; height: 8px; border-radius: 50%; background: var(--background-color-progressive, #36c); pointer-events: none; }

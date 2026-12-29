@@ -82,6 +82,7 @@ export const AboutPage = {
 
     <h2><cdx-icon :icon="icons.contrib"/>Counting</h2>
     <p>An action is counted only if the user held steward or global sysop rights at the time. Actions on a wiki where the user was also a local admin are excluded. Closed wikis are listed separately and are not part of the main totals. Former stewards and global sysops are not tracked.</p>
+    <p>Numbers for the last 7, 30, 90 and 365 days are for whole days in UTC, including today.</p>
 
     <h2><cdx-icon :icon="icons.userActive"/>Activity</h2>
     <p>Based on the date of a user's most recent counted action, including closed wikis.</p>
@@ -91,6 +92,7 @@ export const AboutPage = {
       <li><b>Low activity</b>: 2 to 6 months ago</li>
       <li><b>Inactive</b>: more than 6 months ago</li>
     </ul>
+    <p>Global sysops without a counted action for 2 months also show the day they become inactive.</p>
     <p>Global locks, suppression and renames are not included in activity, so a steward shown as inactive on GS wikis may still be active in other steward work.</p>
 
     <h2><cdx-icon :icon="icons.live"/>Live feed</h2>

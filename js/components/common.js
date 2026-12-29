@@ -3,6 +3,7 @@ import { computed } from 'vue';
 import { CdxButton, CdxCard, CdxIcon, CdxMessage, CdxSelect, CdxTextInput } from '../codex.js';
 import { icons } from '../codex.js';
 import { ago, daysAgo, fmtTs, today } from '../format.js';
+import { activity, inactiveNote } from '../logs.js';
 import { isPinned, store, tick, togglePin } from '../store.js';
 
 export const StatCard = {
@@ -15,6 +16,14 @@ export const StatCard = {
 export const GsTag = {
   props: { status: { type: String, default: 'notice' } },
   template: `<span class="gs-tag" :class="'is-' + status"><slot/></span>`
+};
+
+// activity level of a user, and for global sysops the day they become inactive
+export const ActivityTag = {
+  props: { user: Object },
+  components: { GsTag },
+  setup(p) { return { a: computed(() => activity(p.user)), note: computed(() => inactiveNote(p.user).split(/(\S+,)/)) }; },
+  template: `<gs-tag :status="a.chip">{{ a.label }}</gs-tag><span v-if="note[0]" class="inact">{{ note[0] }}<span>{{ note[1] }}</span> <span>{{ note[2] }}</span></span>`
 };
 
 // steward in blue, global sysop in plain grey, square like the other tags
@@ -122,6 +131,9 @@ export const periodLabel = v => {
   if (v.period === 'custom') return (v.from || 'start') + ' to ' + (v.to || 'today');
   return (periodItems.find(i => i.value === v.period) || periodItems[0]).label.toLowerCase();
 };
+
+// column heading, the same words as in the dropdown
+export const periodTitle = v => (periodItems.find(i => i.value === v.period) || periodItems[0]).label;
 
 export const PeriodPicker = {
   props: { modelValue: Object },

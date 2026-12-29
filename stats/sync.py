@@ -236,6 +236,8 @@ def add_to_summary(cur, new, team, info):
         w = info[r["wiki"]]
         lk = 1 if w["is_locked"] else 0
         age = now - r["when"]
+        # whole utc days including today, the same as in queries.py
+        old = (now.date() - r["when"].date()).days
         ym = int(r["when"].strftime("%Y%m"))
         role = team[r["actor"]]
 
@@ -255,7 +257,7 @@ def add_to_summary(cur, new, team, info):
         s["last_ts"] = later(s.get("last_ts"), r["ts"])
         s["first_ts"] = sooner(s.get("first_ts"), r["ts"])
         for k, days in (("c30", 30), ("c90", 90), ("c365", 365)):
-            if age <= timedelta(days=days):
+            if old < days:
                 s[k] = (s.get(k) or 0) + 1
         pu = bump(pr["users"], {"actor": r["actor"]}, {"role": role, "last_ts": None}, "n")
         pu["role"] = role
@@ -284,8 +286,10 @@ def add_to_summary(cur, new, team, info):
             totals["locked"] = (totals.get("locked") or 0) + 1
         else:
             totals["total"] = (totals.get("total") or 0) + 1
-            for k, days in (("d1", 1), ("d7", 7), ("d30", 30)):
-                if age <= timedelta(days=days):
+            if age <= timedelta(days=1):
+                totals["d1"] = (totals.get("d1") or 0) + 1
+            for k, days in (("d7", 7), ("d30", 30)):
+                if old < days:
                     totals[k] = (totals.get(k) or 0) + 1
             bump(ov.setdefault("monthly", []), {"ym": ym}, {})
             ov["monthly"].sort(key=lambda m: m["ym"])
@@ -295,7 +299,7 @@ def add_to_summary(cur, new, team, info):
             else:
                 u["total"] = (u.get("total") or 0) + 1
                 for k, days in (("c30", 30), ("c90", 90)):
-                    if age <= timedelta(days=days):
+                    if old < days:
                         u[k] = (u.get(k) or 0) + 1
                 if first_here:
                     u["wikis"] = (u.get("wikis") or 0) + 1

@@ -16,6 +16,9 @@ import { ProjectPage, ProjectsPage } from './pages/projects.js';
 import { UserPage } from './pages/user.js';
 import { UsersPage } from './pages/users.js';
 
+// left over from switching between mobile and desktop view
+if (location.search) history.replaceState(null, '', location.pathname + location.hash);
+
 // back to the page that was asked for before the login screen
 try {
   const h = sessionStorage.getItem('gs-after-login');
@@ -75,16 +78,23 @@ const App = {
     });
     const toggleTheme = () => { theme.value = theme.value === 'dark' ? 'light' : 'dark'; };
     const { logo, source, commit } = document.getElementById('app').dataset;
+    // real phones only, a narrow window on a computer has nothing to switch. index.html
+    // sets the width. a plain reload would keep the old zoom, so open the page anew
+    const canSwitch = Math.min(screen.width, screen.height) <= 720 && window.matchMedia('(pointer: coarse)').matches;
+    const deskview = document.documentElement.classList.contains('deskview');
+    const switchView = () => { const v = deskview ? 'mobile' : 'desktop'; lsSet('gs-view', v); location.replace(location.pathname + '?view=' + v + location.hash); };
     // on phones the name, theme and log out live in one menu so the header fits one row
     const acctSel = ref(null);
     const acctItems = computed(() => [
       { value: 'me', label: (store.me && store.me.username) || '', description: myPage.value ? 'Your page' : 'Logged in', icon: icons.user },
       { value: 'theme', label: theme.value === 'dark' ? 'Light mode' : 'Dark mode', icon: theme.value === 'dark' ? icons.sun : icons.moon },
+      ...(canSwitch || deskview ? [{ value: 'view', label: deskview ? 'Mobile view' : 'Desktop view', icon: deskview ? icons.mobile : icons.desktop }] : []),
       { value: 'logout', label: 'Log out', icon: icons.logOut, action: 'destructive' }
     ]);
     function onAcct(v) {
       if (v === 'me' && myPage.value) location.hash = myPage.value.slice(1);
       else if (v === 'theme') toggleTheme();
+      else if (v === 'view') switchView();
       else if (v === 'logout') location.href = 'logout';
       acctSel.value = null;
     }

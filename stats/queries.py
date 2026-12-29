@@ -238,13 +238,13 @@ def overview_live():
     totals = db.one(
         "SELECT SUM(lk = 0) AS total, SUM(lk = 1) AS locked, MAX(ts) AS last_ts, "
         "SUM(lk = 0 AND ts >= UTC_TIMESTAMP() - INTERVAL 1 DAY) AS d1, "
-        "SUM(lk = 0 AND ts >= UTC_TIMESTAMP() - INTERVAL 7 DAY) AS d7, "
-        f"SUM(lk = 0 AND ts >= UTC_TIMESTAMP() - INTERVAL 30 DAY) AS d30 FROM {sub}"
+        "SUM(lk = 0 AND ts >= UTC_DATE() - INTERVAL 6 DAY) AS d7, "
+        f"SUM(lk = 0 AND ts >= UTC_DATE() - INTERVAL 29 DAY) AS d30 FROM {sub}"
     )
     per_user = db.rows(
         "SELECT actor, SUM(lk = 0) AS total, SUM(lk = 1) AS locked, "
-        "SUM(lk = 0 AND ts >= UTC_TIMESTAMP() - INTERVAL 30 DAY) AS c30, "
-        "SUM(lk = 0 AND ts >= UTC_TIMESTAMP() - INTERVAL 90 DAY) AS c90, "
+        "SUM(lk = 0 AND ts >= UTC_DATE() - INTERVAL 29 DAY) AS c30, "
+        "SUM(lk = 0 AND ts >= UTC_DATE() - INTERVAL 89 DAY) AS c90, "
         "MAX(ts) AS last_ts, "
         f"COUNT(DISTINCT CASE WHEN lk = 0 THEN wiki END) AS wikis FROM {sub} GROUP BY actor"
     )
@@ -323,9 +323,9 @@ def user_detail(name):
     summary = db.one(
         "SELECT SUM(lk = 0) AS total, SUM(lk = 1) AS locked, "
         "MAX(ts) AS last_ts, MIN(CASE WHEN lk = 0 THEN ts END) AS first_ts, "
-        "SUM(lk = 0 AND ts >= UTC_TIMESTAMP() - INTERVAL 30 DAY) AS c30, "
-        "SUM(lk = 0 AND ts >= UTC_TIMESTAMP() - INTERVAL 90 DAY) AS c90, "
-        "SUM(lk = 0 AND ts >= UTC_TIMESTAMP() - INTERVAL 365 DAY) AS c365 "
+        "SUM(lk = 0 AND ts >= UTC_DATE() - INTERVAL 29 DAY) AS c30, "
+        "SUM(lk = 0 AND ts >= UTC_DATE() - INTERVAL 89 DAY) AS c90, "
+        "SUM(lk = 0 AND ts >= UTC_DATE() - INTERVAL 364 DAY) AS c365 "
         f"FROM {base}",
         [name],
     )
@@ -402,9 +402,9 @@ def project_live(dbname):
     base = f"(SELECT a.actor, u.role, a.log_type, a.log_action, a.log_timestamp AS ts {from_sql} WHERE a.wiki = %s) x"
     summary = db.one(
         "SELECT COUNT(*) AS total, MAX(ts) AS last_ts, MIN(ts) AS first_ts, COUNT(DISTINCT actor) AS users, "
-        "SUM(ts >= UTC_TIMESTAMP() - INTERVAL 30 DAY) AS c30, "
-        "SUM(ts >= UTC_TIMESTAMP() - INTERVAL 90 DAY) AS c90, "
-        f"SUM(ts >= UTC_TIMESTAMP() - INTERVAL 365 DAY) AS c365 FROM {base}",
+        "SUM(ts >= UTC_DATE() - INTERVAL 29 DAY) AS c30, "
+        "SUM(ts >= UTC_DATE() - INTERVAL 89 DAY) AS c90, "
+        f"SUM(ts >= UTC_DATE() - INTERVAL 364 DAY) AS c365 FROM {base}",
         [dbname],
     )
     users = db.rows(f"SELECT actor, MAX(role) AS role, COUNT(*) AS n, MAX(ts) AS last_ts FROM {base} GROUP BY actor ORDER BY n DESC, actor", [dbname])
@@ -429,8 +429,8 @@ def all_projects():
     out = {}
     for w in db.rows(
         "SELECT x.wiki, w.domain, w.is_gs, w.is_locked, COUNT(*) AS total, MAX(ts) AS last_ts, MIN(ts) AS first_ts, "
-        "COUNT(DISTINCT actor) AS users, SUM(ts >= UTC_TIMESTAMP() - INTERVAL 30 DAY) AS c30, "
-        "SUM(ts >= UTC_TIMESTAMP() - INTERVAL 90 DAY) AS c90, SUM(ts >= UTC_TIMESTAMP() - INTERVAL 365 DAY) AS c365 "
+        "COUNT(DISTINCT actor) AS users, SUM(ts >= UTC_DATE() - INTERVAL 29 DAY) AS c30, "
+        "SUM(ts >= UTC_DATE() - INTERVAL 89 DAY) AS c90, SUM(ts >= UTC_DATE() - INTERVAL 364 DAY) AS c365 "
         f"FROM {base} LEFT JOIN gs_wikis w ON w.dbname = x.wiki GROUP BY x.wiki, w.domain, w.is_gs, w.is_locked"
     ):
         out[w["wiki"]] = {
@@ -453,19 +453,19 @@ def all_projects():
 def window_counts():
     # just the rolling "last n days" numbers, for the listener's hourly recount.
     # only reads the last year, so it stays on the timestamp index
-    base = f"(SELECT a.wiki, a.actor, a.log_timestamp AS ts, {locked} AS lk {from_sql} WHERE a.log_timestamp >= UTC_TIMESTAMP() - INTERVAL 365 DAY) x"
+    base = f"(SELECT a.wiki, a.actor, a.log_timestamp AS ts, {locked} AS lk {from_sql} WHERE a.log_timestamp >= UTC_DATE() - INTERVAL 364 DAY) x"
     totals = db.one(
         "SELECT COALESCE(SUM(lk = 0 AND ts >= UTC_TIMESTAMP() - INTERVAL 1 DAY), 0) AS d1, "
-        "COALESCE(SUM(lk = 0 AND ts >= UTC_TIMESTAMP() - INTERVAL 7 DAY), 0) AS d7, "
-        f"COALESCE(SUM(lk = 0 AND ts >= UTC_TIMESTAMP() - INTERVAL 30 DAY), 0) AS d30 FROM {base}"
+        "COALESCE(SUM(lk = 0 AND ts >= UTC_DATE() - INTERVAL 6 DAY), 0) AS d7, "
+        f"COALESCE(SUM(lk = 0 AND ts >= UTC_DATE() - INTERVAL 29 DAY), 0) AS d30 FROM {base}"
     )
     users = db.rows(
-        "SELECT actor, SUM(lk = 0 AND ts >= UTC_TIMESTAMP() - INTERVAL 30 DAY) AS c30, "
-        f"SUM(lk = 0 AND ts >= UTC_TIMESTAMP() - INTERVAL 90 DAY) AS c90 FROM {base} GROUP BY actor"
+        "SELECT actor, SUM(lk = 0 AND ts >= UTC_DATE() - INTERVAL 29 DAY) AS c30, "
+        f"SUM(lk = 0 AND ts >= UTC_DATE() - INTERVAL 89 DAY) AS c90 FROM {base} GROUP BY actor"
     )
     projects = db.rows(
-        "SELECT wiki, SUM(ts >= UTC_TIMESTAMP() - INTERVAL 30 DAY) AS c30, "
-        f"SUM(ts >= UTC_TIMESTAMP() - INTERVAL 90 DAY) AS c90, COUNT(*) AS c365 FROM {base} GROUP BY wiki"
+        "SELECT wiki, SUM(ts >= UTC_DATE() - INTERVAL 29 DAY) AS c30, "
+        f"SUM(ts >= UTC_DATE() - INTERVAL 89 DAY) AS c90, COUNT(*) AS c365 FROM {base} GROUP BY wiki"
     )
     return {
         "totals": totals,

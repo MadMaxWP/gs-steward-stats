@@ -1,6 +1,6 @@
 // how log entries are named, coloured and turned into a sentence like on Special:Log
 import { ic } from './codex.js';
-import { monthsAgo } from './format.js';
+import { addMonths, fmtDate, inDays, monthsAgo } from './format.js';
 
 export const actionCats = [
   { value: 'delete', label: 'Deletions' }, { value: 'undelete', label: 'Undeletions' }, { value: 'revdel', label: 'Revision deletions' },
@@ -197,10 +197,18 @@ export const activity = u => {
   const since = u.last_ts || u.role_since || u.first_granted;
   if (!since) return { label: 'No actions yet', chip: 'notice', key: 'new' };
   const t = new Date(since);
-  if (t < monthsAgo(6)) return { label: 'Inactive', chip: 'error', key: 'inactive' };
+  if (addMonths(t, 6) <= new Date()) return { label: 'Inactive', chip: 'error', key: 'inactive' };
   if (!u.last_ts) return { label: 'No actions yet', chip: 'notice', key: 'new' };
   if (t >= monthsAgo(1)) return { label: 'Active', chip: 'success', key: 'active' };
   if (t >= monthsAgo(2)) return { label: 'Moderate', chip: 'notice', key: 'moderate' };
   return { label: 'Low activity', chip: 'warning', key: 'semi' };
 };
 export const gsInactive = u => u.role === 'global-sysop' && activity(u).key === 'inactive';
+// the 6 month rule is for global sysops only. said once the last action is 2 months old
+export const inactiveNote = (u, fmt = d => fmtDate(d.toISOString())) => {
+  const since = u.last_ts || u.role_since || u.first_granted;
+  if (u.role !== 'global-sysop' || !since || new Date(since) >= monthsAgo(2)) return '';
+  const day = addMonths(since, 6);
+  return (day <= new Date() ? 'Inactive since ' : 'Inactive from ') + fmt(day) + ', ' + inDays(day);
+};
+export const auditUrl = 'https://globalgroupsaudit.toolforge.org/';

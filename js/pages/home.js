@@ -90,7 +90,7 @@ export const HomePage = {
 
     return {
       d, err, busy, load, per, range, ranged, recent, top, months, active, activeInRange, gsCount, inactive, label,
-      phone, pinCols, pinned, year, yearLine, yearDone, yearLink, activity, roleName, icons, num, ago, fmtTs
+      phone, pinCols, pinned, year, yearLine, yearDone, yearLink, roleName, icons, num, ago, fmtTs
     };
   },
   template: `
@@ -122,11 +122,11 @@ export const HomePage = {
       <div class="panelhead"><h2>Pinned users</h2><a href="#/users?pinned=1">Show in users list</a></div>
       <cdx-table caption="Pinned users" hide-caption :columns="pinCols" :data="pinned">
         <template #item-pin="{ row }"><pin-button :name="row.name"/></template>
-        <template #item-name="{ row }"><a :href="'#/user/' + encodeURIComponent(row.name)"><b>{{ row.name }}</b></a><span v-if="phone" class="under"><role-tag :role="row.role"/> <gs-tag :status="activity(row).chip">{{ activity(row).label }}</gs-tag></span></template>
+        <template #item-name="{ row }"><a :href="'#/user/' + encodeURIComponent(row.name)"><b>{{ row.name }}</b></a><span v-if="phone" class="under"><role-tag :role="row.role"/> <activity-tag :user="row"/></span></template>
         <template #item-role="{ row }"><role-tag :role="row.role"/></template>
         <template #item-c30="{ item }">{{ num(item) }}</template>
         <template #item-last_ts="{ item }"><span class="muted nw" v-tooltip="item ? fmtTs(item) + ' UTC' : 'No actions yet'">{{ ago(item) }}</span></template>
-        <template #item-activity="{ row }"><gs-tag :status="activity(row).chip">{{ activity(row).label }}</gs-tag></template>
+        <template #item-activity="{ row }"><activity-tag :user="row"/></template>
       </cdx-table>
     </section>
     <div class="cols">

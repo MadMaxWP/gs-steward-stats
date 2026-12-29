@@ -10,6 +10,8 @@
 <script>
 // apply the saved theme before anything paints
 try { if (localStorage.getItem('gs-theme') === 'dark') { document.documentElement.dataset.theme = 'dark'; document.getElementById('gs-dark').media = 'all'; } } catch (e) {}
+// phones can ask for the desktop layout, it's picked in the account menu
+try { if (localStorage.getItem('gs-view') === 'desktop') { document.querySelector('meta[name=viewport]').content = 'width=1230'; document.documentElement.classList.add('deskview'); } } catch (e) {}
 </script>
 <link rel="stylesheet" href="{{ assets.codex_css }}">
 <link rel="stylesheet" href="css/app.css?v={{ v }}">

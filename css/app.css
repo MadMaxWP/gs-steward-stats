@@ -225,6 +225,11 @@ main { flex: 1 0 auto; width: 100%; max-width: 1320px; margin: 0 auto; padding: 
 /* desktop view on a phone: stop the browser from enlarging some of the text */
 .deskview { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 
+.inact { display: block; margin-top: 4px; font-size: .8125rem; color: var(--color-subtle, #54595d); }
+/* the date and the days stay in one piece each */
+.inact span { white-space: nowrap; }
+.cdx-dialog .cdx-dialog__body { font-family: var(--font-family-system-sans, sans-serif); }
+
 /* header menu and filter button, only on small screens */
 .navmenu, .ftoggle { display: none; }
 .navdot { position: absolute; top: 6px; right: 6px; width: 8px; height: 8px; border-radius: 50%; background: var(--background-color-progressive, #36c); pointer-events: none; }
@@ -326,6 +331,8 @@ th[aria-sort=descending] .lr-sort::after { content: ' ▼'; font-size: .7em; }
   .filters:not(.more) > .cdx-field:not(:first-child) { display: none; }
   .ftoggle.cdx-button { display: inline-flex; grid-column: span 2; max-width: none; }
   .filters .cdx-text-input__input { min-width: 0; }
+  .toolbar .ftoggle { flex: 1 0 100%; }
+  .fold:not(.more) > :not(:first-child):not(.ftoggle) { display: none !important; }
   .toolbar { gap: 8px; }
   .toolbar .grp, .period { width: 100%; }
   .toolbar .grp > .period { display: contents; }

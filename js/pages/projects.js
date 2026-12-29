@@ -98,20 +98,19 @@ export const LocalAdmins = {
       if (n <= 182) return { s: 'warning', t: 'Low activity', k: 'semi' };
       return { s: 'error', t: 'Inactive', k: 'inactive' };
     };
-    const showItems = [
-      { value: 'all', label: 'All admins' }, { value: '7', label: 'Active in the last 7 days' },
-      { value: 'active', label: 'Active' }, { value: 'moderate', label: 'Moderate' }, { value: 'semi', label: 'Low activity' },
-      { value: 'inactive', label: 'Inactive' }, { value: 'team', label: 'Also steward or global sysop' }
-    ];
+    const matches = (a, f) => {
+      const k = status(a).k;
+      return f === 'all' || (f === '7' && since(a.last_seen) <= 7) || (f === 'team' && !!a.role)
+        || f === k || (f === 'inactive' && k === 'never');
+    };
+    const showItems = computed(() => [
+      { value: 'all', label: 'All admins' },
+      ...[['7', 'Active in the last 7 days'], ['active', 'Active'], ['moderate', 'Moderate'], ['semi', 'Low activity'], ['inactive', 'Inactive'], ['team', 'Also steward or global sysop']]
+        .map(([value, label]) => ({ value, label: label + ' (' + (d.value ? d.value.admins.filter(a => matches(a, value)).length : 0) + ')' }))
+    ]);
     const rows = computed(() => {
       if (!d.value) return [];
-      const f = show.value;
-      const list = d.value.admins.filter(a => {
-        const k = status(a).k;
-        return f === 'all' || (f === '7' && since(a.last_seen) <= 7) || (f === 'team' && a.role)
-          || f === k || (f === 'inactive' && k === 'never');
-      });
-      return sortRows(list, sort.value);
+      return sortRows(d.value.admins.filter(a => matches(a, show.value)), sort.value);
     });
     // on phones the groups and status go under the name
     const cols = computed(() => (phone.value ? [
